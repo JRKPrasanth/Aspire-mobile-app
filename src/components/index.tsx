@@ -12,6 +12,8 @@ import SupplierSelector from './SupplierSelector';
 import ProductLineItem from './ProductLineItem';
 import UpdatePrompt from './UpdatePrompt';
 import FileUpload from './FileUpload';
+import TawkChatView from './TawkChatView';
+import ZoomableView from './ZoomableView';
 
 export {
   Block,
@@ -28,4 +30,6 @@ export {
   ProductLineItem,
   UpdatePrompt,
   FileUpload,
+  TawkChatView,
+  ZoomableView,
 };

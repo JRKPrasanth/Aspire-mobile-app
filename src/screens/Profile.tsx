@@ -1,10 +1,12 @@
 import React, {useState, useEffect} from 'react';
-import {Platform, ActivityIndicator} from 'react-native';
+import {Platform, ActivityIndicator, StyleSheet, View, Pressable} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useNavigation} from '@react-navigation/core';
+import {LinearGradient} from 'expo-linear-gradient';
 
-import {Block, Button, Image, Text} from '../components/';
+import {Block, Text} from '../components/';
 import {useTheme} from '../hooks/';
+import {useAppInsets} from '../hooks/useAppInsets';
 import ApiService from '../services/api';
 import TokenService from '../services/tokenService';
 
@@ -24,7 +26,8 @@ interface EmployeeData {
 
 const Profile = () => {
   const navigation = useNavigation();
-  const {assets, colors, sizes} = useTheme();
+  const {sizes} = useTheme();
+  const {statusBarHeight, bottomBarHeight} = useAppInsets();
   const [employeeData, setEmployeeData] = useState<EmployeeData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -59,319 +62,140 @@ const Profile = () => {
   const reportingManager1 = employeeData?.reporting_manager1_details;
   const reportingManager2 = employeeData?.reporting_manager2_details;
 
+  const initials = employee
+    ? `${employee.first_name?.charAt(0) || ''}${employee.last_name?.charAt(0) || ''}`
+    : 'U';
+
   return (
-    <Block safe marginTop={sizes.md}>
-      <Block
-        scroll
-        paddingHorizontal={sizes.s}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{paddingBottom: sizes.padding}}>
-        
-        {loading ? (
-          <Block flex={0} align="center" justify="center" marginTop={sizes.xl}>
-            <ActivityIndicator size="large" color={colors.primary} />
+    <LinearGradient colors={['#4a1d96', '#1e3a8a', '#312e81']} style={profileStyles.gradient}>
+      <View style={{flex: 1}}>
+        {/* Glassmorphic Header — background bleeds to top, content padded below status bar */}
+        <Block flex={0} row align="center" paddingHorizontal={sizes.sm} style={[profileStyles.headerBar, {paddingTop: statusBarHeight + 14, paddingBottom: 14}]}>
+          <Pressable onPress={() => navigation.goBack()} style={profileStyles.headerBackBtn}>
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+          </Pressable>
+          <View style={[profileStyles.headerIcon, {backgroundColor: '#F97316'}]}>
+            <Ionicons name="person-outline" size={20} color="#FFFFFF" />
+          </View>
+          <Block flex={1} marginLeft={10}>
+            <Text h5 semibold style={{color: '#FFFFFF'}}>Profile</Text>
+            <Text size={11} style={{color: 'rgba(255,255,255,0.6)'}}>Employee details</Text>
           </Block>
-        ) : (
-          <Block flex={0}>
-            <Image
-              background
-              resizeMode="cover"
-              padding={sizes.sm}
-              paddingBottom={sizes.l}
-              radius={sizes.cardRadius}
-              source={assets.background}>
-              <Button
-                row
-                flex={0}
-                justify="flex-start"
-                onPress={() => navigation.goBack()}>
-                <Image
-                  radius={0}
-                  width={10}
-                  height={18}
-                  color={colors.white}
-                  source={assets.arrow}
-                  transform={[{rotate: '180deg'}]}
-                />
-                <Text p white marginLeft={sizes.s}>
-                  Profile
-                </Text>
-              </Button>
-              <Block flex={0} align="center">
-                <Image
-                  width={80}
-                  height={80}
-                  marginBottom={sizes.sm}
-                  radius={40}
-                  source={{uri: `https://via.placeholder.com/150?text=${employee?.first_name?.charAt(0) || 'U'}`}}
-                />
-                <Text h4 center white semibold>
+        </Block>
+        <Block
+          scroll
+          paddingHorizontal={sizes.sm}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{paddingBottom: sizes.padding + bottomBarHeight}}>
+
+          {loading ? (
+            <Block flex={0} align="center" justify="center" marginTop={sizes.xl}>
+              <ActivityIndicator size="large" color="#FFFFFF" />
+            </Block>
+          ) : (
+            <Block flex={0}>
+              {/* Avatar Header */}
+              <Block flex={0} align="center" paddingTop={sizes.sm} paddingBottom={sizes.md}>
+                <View style={profileStyles.avatarCircle}>
+                  <Text h4 semibold style={{color: '#FFFFFF'}}>{initials}</Text>
+                </View>
+
+                <Text h4 center semibold marginTop={sizes.sm} style={{color: '#FFFFFF'}}>
                   {employee?.first_name} {employee?.last_name}
                 </Text>
-                <Text p center white marginTop={sizes.xs}>
+                <Text p center marginTop={sizes.xs} style={{color: 'rgba(255,255,255,0.7)'}}>
                   {employee?.employee_number}
                 </Text>
-                <Text p center white opacity={0.8}>
-                  {jobTitle?.job_title_name} | {department?.department_name}
+                <Text p center style={{color: 'rgba(255,255,255,0.6)'}}>
+                  {jobTitle?.job_title_name}{department ? ` | ${department.department_name}` : ''}
                 </Text>
               </Block>
-            </Image>
 
-            {/* Employee Stats */}
-            <Block
-              flex={0}
-              radius={sizes.sm}
-              shadow={!isAndroid}
-              marginTop={-sizes.l}
-              marginHorizontal="8%"
-              color="rgba(255,255,255,0.95)">
-              <Block
-                row
-                flex={0}
-                radius={sizes.sm}
-                overflow="hidden"
-                justify="space-evenly"
-                paddingVertical={sizes.sm}
-                style={{backgroundColor: colors.card}}>
-                <Block align="center">
-                  <Text h5 semibold primary>{leave_balance_details?.causal_leave || 0}</Text>
-                  <Text size={12}>Casual Leave</Text>
-                </Block>
-                <Block align="center">
-                  <Text h5 semibold primary>{leave_balance_details?.earn_leave || 0}</Text>
-                  <Text size={12}>Earn Leave</Text>
-                </Block>
-                <Block align="center">
-                  <Text h5 semibold primary>{leave_balance_details?.comp_off_leave || 0}</Text>
-                  <Text size={12}>Comp off Leave</Text>
+              {/* Leave Balance Stats */}
+              <Block flex={0} style={profileStyles.glassCard} marginBottom={sizes.sm} padding={sizes.sm}>
+                <Block row flex={0} justify="space-evenly">
+                  <Block align="center">
+                    <Text h5 semibold style={{color: '#60A5FA'}}>{leave_balance_details?.causal_leave || 0}</Text>
+                    <Text size={12} style={{color: 'rgba(255,255,255,0.6)'}}>Casual Leave</Text>
+                  </Block>
+                  <Block align="center">
+                    <Text h5 semibold style={{color: '#34D399'}}>{leave_balance_details?.earn_leave || 0}</Text>
+                    <Text size={12} style={{color: 'rgba(255,255,255,0.6)'}}>Earn Leave</Text>
+                  </Block>
+                  <Block align="center">
+                    <Text h5 semibold style={{color: '#A78BFA'}}>{leave_balance_details?.comp_off_leave || 0}</Text>
+                    <Text size={12} style={{color: 'rgba(255,255,255,0.6)'}}>Comp off Leave</Text>
+                  </Block>
                 </Block>
               </Block>
-            </Block>
 
-            {/* Personal Information */}
-            <Block paddingHorizontal={sizes.sm} marginTop={sizes.sm}>
-              <Text h5 semibold marginBottom={sizes.sm}>
+              {/* Personal Information */}
+              <Text h5 semibold marginBottom={sizes.xs} style={{color: '#FFFFFF'}}>
                 Personal Information
               </Text>
-              
-              <Block card padding={sizes.sm} marginBottom={sizes.sm}>
-                <InfoRow 
-                  icon="mail-outline" 
-                  label="Email" 
-                  value={employee?.email} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="call-outline" 
-                  label="Work Phone" 
-                  value={employee?.work_telephone_number} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="call-outline" 
-                  label="Alternative Phone" 
-                  value={employee?.alternative_telephone_number} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="calendar-outline" 
-                  label="Date of Birth" 
-                  value={employee?.date_of_birth || 'N/A'} 
-                  colors={colors} 
-                  sizes={sizes} 
-                  isLast 
-                />
+              <Block flex={0} style={profileStyles.glassCard} marginBottom={sizes.sm} padding={sizes.sm}>
+                <InfoRow icon="mail-outline" label="Email" value={employee?.email} />
+                <InfoRow icon="call-outline" label="Work Phone" value={employee?.work_telephone_number} />
+                <InfoRow icon="call-outline" label="Alternative Phone" value={employee?.alternative_telephone_number} />
+                <InfoRow icon="calendar-outline" label="Date of Birth" value={employee?.date_of_birth || 'N/A'} isLast />
               </Block>
-            </Block>
 
-            {/* Employment Details */}
-            <Block paddingHorizontal={sizes.sm} marginTop={sizes.sm}>
-              <Text h5 semibold marginBottom={sizes.sm}>
+              {/* Employment Details */}
+              <Text h5 semibold marginBottom={sizes.xs} style={{color: '#FFFFFF'}}>
                 Employment Details
               </Text>
-              
-              <Block card padding={sizes.sm} marginBottom={sizes.sm}>
-                <InfoRow 
-                  icon="briefcase-outline" 
-                  label="Job Title" 
-                  value={jobTitle?.job_title_name} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="stats-chart-outline" 
-                  label="Position" 
-                  value={position ? `${position.position_name} - ${position.position_description}` : 'N/A'} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="people-outline" 
-                  label="Department" 
-                  value={department ? `${department.department_name} (${department.department_code})` : 'N/A'} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="person-outline" 
-                  label="Employee Type" 
-                  value={employeeType?.lookup_meaning} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="calendar-outline" 
-                  label="Date of Joining" 
-                  value={employee?.date_of_joining} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="finger-print-outline" 
-                  label="Biometric ID" 
-                  value={employee?.biometric_empno} 
-                  colors={colors} 
-                  sizes={sizes} 
-                  isLast 
-                />
+              <Block flex={0} style={profileStyles.glassCard} marginBottom={sizes.sm} padding={sizes.sm}>
+                <InfoRow icon="briefcase-outline" label="Job Title" value={jobTitle?.job_title_name} />
+                <InfoRow icon="stats-chart-outline" label="Position" value={position ? `${position.position_name} - ${position.position_description}` : 'N/A'} />
+                <InfoRow icon="people-outline" label="Department" value={department ? `${department.department_name} (${department.department_code})` : 'N/A'} />
+                <InfoRow icon="person-outline" label="Employee Type" value={employeeType?.lookup_meaning} />
+                <InfoRow icon="calendar-outline" label="Date of Joining" value={employee?.date_of_joining} />
+                <InfoRow icon="finger-print-outline" label="Biometric ID" value={employee?.biometric_empno} isLast />
               </Block>
-            </Block>
 
-            {/* Reporting Managers */}
-            <Block paddingHorizontal={sizes.sm} marginTop={sizes.sm}>
-              <Text h5 semibold marginBottom={sizes.sm}>
+              {/* Reporting Managers */}
+              <Text h5 semibold marginBottom={sizes.xs} style={{color: '#FFFFFF'}}>
                 Reporting Managers
               </Text>
-              
-              <Block card padding={sizes.sm} marginBottom={sizes.sm}>
+              <Block flex={0} style={profileStyles.glassCard} marginBottom={sizes.sm} padding={sizes.sm}>
                 {reportingManager1 && (
                   <>
-                    <Text semibold size={13} marginBottom={sizes.xs}>
+                    <Text semibold size={13} marginBottom={sizes.xs} style={{color: 'rgba(255,255,255,0.8)'}}>
                       Primary Manager
                     </Text>
-                    <InfoRow 
-                      icon="person-outline" 
-                      label="Name" 
-                      value={reportingManager1.name} 
-                      colors={colors} 
-                      sizes={sizes} 
-                    />
-                    <InfoRow 
-                      icon="mail-outline" 
-                      label="Email" 
-                      value={reportingManager1.email} 
-                      colors={colors} 
-                      sizes={sizes} 
-                    />
-                    {/* <InfoRow 
-                      icon="pricetag-outline" 
-                      label="Employee No" 
-                      value={reportingManager1.employee_number} 
-                      colors={colors} 
-                      sizes={sizes} 
-                      isLast={!reportingManager2} 
-                    /> */}
+                    <InfoRow icon="person-outline" label="Name" value={reportingManager1.name} />
+                    <InfoRow icon="mail-outline" label="Email" value={reportingManager1.email} isLast={!reportingManager2} />
                   </>
                 )}
-                
                 {reportingManager2 && (
                   <>
-                    <Text semibold size={13} marginTop={sizes.sm} marginBottom={sizes.xs}>
+                    <Text semibold size={13} marginBottom={sizes.xs} style={{color: 'rgba(255,255,255,0.8)', marginTop: 8}}>
                       Secondary Manager
                     </Text>
-                    <InfoRow 
-                      icon="person-outline" 
-                      label="Name" 
-                      value={reportingManager2.name} 
-                      colors={colors} 
-                      sizes={sizes} 
-                    />
-                    <InfoRow 
-                      icon="mail-outline" 
-                      label="Email" 
-                      value={reportingManager2.email} 
-                      colors={colors} 
-                      sizes={sizes} 
-                    />
-                    {/* <InfoRow 
-                      icon="pricetag-outline" 
-                      label="Employee No" 
-                      value={reportingManager2.employee_number} 
-                      colors={colors} 
-                      sizes={sizes} 
-                      isLast 
-                    /> */}
+                    <InfoRow icon="person-outline" label="Name" value={reportingManager2.name} />
+                    <InfoRow icon="mail-outline" label="Email" value={reportingManager2.email} isLast />
                   </>
                 )}
               </Block>
-            </Block>
 
-            {/* PF & ESI Details */}
-            <Block paddingHorizontal={sizes.sm} marginTop={sizes.sm} marginBottom={sizes.sm}>
-              <Text h5 semibold marginBottom={sizes.sm}>
-                PF & ESI Details
+              {/* PF & ESI Details */}
+              <Text h5 semibold marginBottom={sizes.xs} style={{color: '#FFFFFF'}}>
+                PF &amp; ESI Details
               </Text>
-              
-              <Block card padding={sizes.sm} marginBottom={sizes.sm}>
-                <InfoRow 
-                  icon="card-outline" 
-                  label="Aadhar Number" 
-                  value={personal_details?.aadhar_number} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="card-outline" 
-                  label="PAN Number" 
-                  value={personal_details?.pan_number} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="card-outline" 
-                  label="PF Number" 
-                  value={employee?.pf_no} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="card-outline" 
-                  label="UAN Number" 
-                  value={employee?.uan_no} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="calendar-outline" 
-                  label="PF Date" 
-                  value={employee?.pf_date} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="card-outline" 
-                  label="ESI Number" 
-                  value={employee?.esi_no || 'N/A'} 
-                  colors={colors} 
-                  sizes={sizes} 
-                />
-                <InfoRow 
-                  icon="location-outline" 
-                  label="ESI Dispensary" 
-                  value={employee?.esi_dispensary || 'N/A'} 
-                  colors={colors} 
-                  sizes={sizes} 
-                  isLast 
-                />
+              <Block flex={0} style={profileStyles.glassCard} marginBottom={sizes.sm} padding={sizes.sm}>
+                <InfoRow icon="card-outline" label="Aadhar Number" value={personal_details?.aadhar_number} />
+                <InfoRow icon="card-outline" label="PAN Number" value={personal_details?.pan_number} />
+                <InfoRow icon="card-outline" label="PF Number" value={employee?.pf_no} />
+                <InfoRow icon="card-outline" label="UAN Number" value={employee?.uan_no} />
+                <InfoRow icon="calendar-outline" label="PF Date" value={employee?.pf_date} />
+                <InfoRow icon="card-outline" label="ESI Number" value={employee?.esi_no || 'N/A'} />
+                <InfoRow icon="location-outline" label="ESI Dispensary" value={employee?.esi_dispensary || 'N/A'} isLast />
               </Block>
             </Block>
-          </Block>
-        )}
-      </Block>
-    </Block>
+          )}
+        </Block>
+      </View>
+    </LinearGradient>
   );
 };
 
@@ -380,19 +204,73 @@ interface InfoRowProps {
   icon: string;
   label: string;
   value: any;
-  colors: any;
-  sizes: any;
   isLast?: boolean;
 }
 
-const InfoRow: React.FC<InfoRowProps> = ({icon, label, value, colors, sizes, isLast = false}) => (
-  <Block row align="center" marginBottom={isLast ? 0 : sizes.s}>
-    <Ionicons name={icon as any} size={18} color={colors.primary} style={{marginRight: 8}} />
-    <Block flex={1}>
-      <Text size={11} opacity={0.6}>{label}</Text>
-      <Text size={13} semibold>{value || 'N/A'}</Text>
+const InfoRow: React.FC<InfoRowProps> = ({icon, label, value, isLast = false}) => (
+  <Block row align="center" marginBottom={isLast ? 0 : 8}>
+    <View style={[profileStyles.infoIcon, {backgroundColor: '#3B82F6'}]}>
+      <Ionicons name={icon as any} size={14} color="#FFFFFF" />
+    </View>
+    <Block flex={1} marginLeft={8}>
+      <Text size={11} style={{color: 'rgba(255,255,255,0.5)'}}>{label}</Text>
+      <Text size={13} semibold style={{color: '#FFFFFF'}}>{value || 'N/A'}</Text>
     </Block>
   </Block>
 );
+
+const profileStyles = StyleSheet.create({
+  gradient: {flex: 1},
+  headerBar: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.2)',
+  },
+  headerBackBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  glassCard: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderWidth: 1,
+    borderRadius: 20,
+  },
+  backRow: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 4,
+    marginBottom: 12,
+  },
+  avatarCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  infoIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});
 
 export default Profile;

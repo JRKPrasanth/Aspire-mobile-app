@@ -13,6 +13,11 @@ export interface IUser {
   department?: string;
   avatar?: string;
   group_type?: number;
+  session_policy?: {
+    group_id: number;
+    logout_on_background: boolean;
+    idle_timeout_minutes: number | null;
+  };
   stats?: {posts?: number; followers?: number; following?: number};
   social?: {twitter?: string; dribbble?: string};
   about?: string;

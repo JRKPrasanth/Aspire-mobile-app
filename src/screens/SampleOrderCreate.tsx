@@ -33,6 +33,7 @@ interface OrderLine {
   product_name: string;
   qty: number;
   uom_code: string;
+  tax_group_id: number;
 }
 
 interface Address {
@@ -194,7 +195,27 @@ const SampleOrderCreate = () => {
     setSelectedProductIds(newSelected);
   };
 
-  const addSelectedProductsToOrder = () => {
+  const fetchSampleProductTaxGroupId = async (productId: number): Promise<number> => {
+    try {
+      const response = (await ApiService.get(`/sales/sample-products/${productId}/tax-details`)) as any;
+      const taxDetails = response?.data?.data?.tax_details || [];
+
+      if (Array.isArray(taxDetails) && taxDetails.length > 0) {
+        const taxGroupId = Number(taxDetails[0]?.tax_group_id || 0);
+        console.log('[Sample Order] Sample tax resolved', {product_id: productId, tax_group_id: taxGroupId});
+        return taxGroupId;
+      }
+    } catch (error: any) {
+      console.warn('[Sample Order] Sample tax fetch failed', {
+        product_id: productId,
+        message: error?.message,
+      });
+    }
+
+    return 0;
+  };
+
+  const addSelectedProductsToOrder = async () => {
     if (selectedProductIds.size === 0) {
       Alert.alert('Warning', 'Please select at least one product');
       return;
@@ -203,8 +224,26 @@ const SampleOrderCreate = () => {
     console.log('[Sample Order] Adding', selectedProductIds.size, 'products to order');
     
     const updatedLines = [...orderLines];
+    const selectedIds = Array.from(selectedProductIds);
+    const taxGroupMap = new Map<number, number>();
 
-    selectedProductIds.forEach(productId => {
+    setLoading(true);
+    try {
+      const taxResults = await Promise.all(
+        selectedIds.map(async productId => ({
+          productId,
+          taxGroupId: await fetchSampleProductTaxGroupId(productId),
+        })),
+      );
+
+      taxResults.forEach(({productId, taxGroupId}) => {
+        taxGroupMap.set(productId, taxGroupId);
+      });
+    } finally {
+      setLoading(false);
+    }
+
+    selectedIds.forEach(productId => {
       const product = products.find(p => p.product_id === productId);
       if (!product) return;
 
@@ -214,6 +253,9 @@ const SampleOrderCreate = () => {
       if (existingIndex >= 0) {
         // Increase quantity if already exists
         updatedLines[existingIndex].qty += 1;
+        if (!updatedLines[existingIndex].tax_group_id) {
+          updatedLines[existingIndex].tax_group_id = taxGroupMap.get(product.product_id) || 0;
+        }
       } else {
         // Add new line
         const newLine: OrderLine = {
@@ -222,6 +264,7 @@ const SampleOrderCreate = () => {
           product_name: product.concatenated_product,
           qty: 1,
           uom_code: product.uom_code || 'EA',
+          tax_group_id: taxGroupMap.get(product.product_id) || 0,
         };
         updatedLines.push(newLine);
       }
@@ -299,7 +342,7 @@ const SampleOrderCreate = () => {
           amount: 0,
           tax_amount: 0,
           discount_amount: 0,
-          tax_group_id: 0,
+          tax_group_id: line.tax_group_id || 0,
         })),
       };
 

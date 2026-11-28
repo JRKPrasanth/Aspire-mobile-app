@@ -3,6 +3,7 @@ import {Linking, StatusBar} from 'react-native';
 
 import {useTheme, useTranslation} from '../hooks/';
 import {Block, Button, Image, Text} from '../components/';
+import SessionGuardService from '../services/SessionGuardService';
 
 const Pro = () => {
   const {t} = useTranslation();
@@ -15,14 +16,21 @@ const Pro = () => {
     };
   }, []);
 
-  const handleWebLink = useCallback((url) => Linking.openURL(url), []);
+  const handleWebLink = useCallback(
+    (url: string) =>
+      SessionGuardService.runExternalActivity('external_web_link', () =>
+        Linking.openURL(url),
+      ),
+    [],
+  );
 
   return (
     <Image
       background
       source={assets.background}
       padding={sizes.padding}
-      style={{flex: 1}}>
+      style={{flex: 1}}
+    >
       <Block safe justify="center">
         <Block card flex={0} padding={sizes.sm} marginBottom={sizes.sm}>
           <Text h4 center semibold marginBottom={sizes.sm}>
@@ -43,7 +51,8 @@ const Pro = () => {
             row
             flex={0}
             justify="space-evenly"
-            marginVertical={sizes.padding}>
+            marginVertical={sizes.padding}
+          >
             <Image
               source={assets.ios}
               color={colors.icon}
@@ -62,7 +71,8 @@ const Pro = () => {
               handleWebLink(
                 'https://www.creative-tim.com/product/soft-ui-pro-react-native',
               )
-            }>
+            }
+          >
             <Text white bold transform="uppercase">
               {t('pro.buyNow')}
             </Text>

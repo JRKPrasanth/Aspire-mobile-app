@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, {useState, useEffect, useCallback} from 'react';
 import {
   Pressable,
   ActivityIndicator,
@@ -12,17 +12,18 @@ import {
   Platform,
   Linking,
 } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/core';
-import { Ionicons } from '@expo/vector-icons';
+import {useNavigation, useFocusEffect} from '@react-navigation/core';
+import {Ionicons} from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useTheme } from '../hooks';
-import { Block, Button, Text } from '../components';
+import {useTheme} from '../hooks';
+import {Block, Button, Text, ZoomableView} from '../components';
 import ApiService from '../services/api';
-import { formatDateDisplay } from '../config/dateUtils';
+import {formatDateDisplay} from '../config/dateUtils';
 import fileUploadService from '../services/FileUploadService';
+import SessionGuardService from '../services/SessionGuardService';
 
 // Base URL for file downloads
-const FILE_BASE_URL = 'https://jrkresearch.net/public';
+const FILE_BASE_URL = 'https://jrkerpaspire.in';
 
 interface PurchaseOrder {
   po_hdr_id: number;
@@ -64,7 +65,7 @@ interface OrderDetail {
 }
 
 const PurchaseOrderList = () => {
-  const { colors, sizes } = useTheme();
+  const {colors, sizes} = useTheme();
   const navigation = useNavigation();
 
   // States
@@ -105,16 +106,29 @@ const PurchaseOrderList = () => {
       setPage(1);
       setHasMore(true);
       fetchPurchaseOrders(1, false);
-    }, [searchText, poStatus, poType, fromDate, toDate, month, year, sortBy, sortOrder])
+    }, [
+      searchText,
+      poStatus,
+      poType,
+      fromDate,
+      toDate,
+      month,
+      year,
+      sortBy,
+      sortOrder,
+    ]),
   );
 
-  const fetchPurchaseOrders = async (fetchPage: number = 1, append: boolean = false) => {
+  const fetchPurchaseOrders = async (
+    fetchPage: number = 1,
+    append: boolean = false,
+  ) => {
     if (!append) setLoading(true);
-    
+
     try {
       // Build query string with filters
       let queryString = `page=${fetchPage}&per_page=${perPage}`;
-      
+
       if (searchText.trim()) {
         queryString += `&search=${encodeURIComponent(searchText.trim())}`;
       }
@@ -145,10 +159,18 @@ const PurchaseOrderList = () => {
         queryString += `&sort_order=${sortOrder}`;
       }
 
-      console.log(`[PurchaseOrderList] Fetching page ${fetchPage} with filters:`, queryString);
-      const response = await ApiService.get(`/purchase/orders/all?${queryString}`);
+      console.log(
+        `[PurchaseOrderList] Fetching page ${fetchPage} with filters:`,
+        queryString,
+      );
+      const response = await ApiService.get(
+        `/purchase/orders/all?${queryString}`,
+      );
 
-      console.log('[PurchaseOrderList] Response:', JSON.stringify(response, null, 2));
+      console.log(
+        '[PurchaseOrderList] Response:',
+        JSON.stringify(response, null, 2),
+      );
 
       if (response.success && response.data) {
         const newOrders = response.data.data || [];
@@ -169,7 +191,9 @@ const PurchaseOrderList = () => {
         }
 
         if (Array.isArray(newOrders)) {
-          newOrders.sort((a: any, b: any) => (b.po_hdr_id || 0) - (a.po_hdr_id || 0));
+          newOrders.sort(
+            (a: any, b: any) => (b.po_hdr_id || 0) - (a.po_hdr_id || 0),
+          );
 
           if (append) {
             const combined = [...orders, ...newOrders];
@@ -179,16 +203,26 @@ const PurchaseOrderList = () => {
           } else {
             setOrders(newOrders);
           }
-          console.log('[PurchaseOrderList] Successfully loaded', newOrders.length, 'orders');
+          console.log(
+            '[PurchaseOrderList] Successfully loaded',
+            newOrders.length,
+            'orders',
+          );
         } else {
           if (!append) {
             setOrders([]);
           }
         }
       } else {
-        console.error('[PurchaseOrderList] API call failed:', response.error || response.message);
+        console.error(
+          '[PurchaseOrderList] API call failed:',
+          response.error || response.message,
+        );
         if (!append) {
-          Alert.alert('Error', response.error || response.message || 'Failed to load orders');
+          Alert.alert(
+            'Error',
+            response.error || response.message || 'Failed to load orders',
+          );
         }
       }
     } catch (error: any) {
@@ -212,12 +246,22 @@ const PurchaseOrderList = () => {
 
   const loadMoreOrders = () => {
     if (!hasMore || loadingMore || loading) {
-      console.log('[PurchaseOrderList] loadMore: skip (hasMore=', hasMore, ', loadingMore=', loadingMore, ', loading=', loading, ')');
+      console.log(
+        '[PurchaseOrderList] loadMore: skip (hasMore=',
+        hasMore,
+        ', loadingMore=',
+        loadingMore,
+        ', loading=',
+        loading,
+        ')',
+      );
       return;
     }
 
     if (orderOnEndReachedDuringMomentum.current) {
-      console.log('[PurchaseOrderList] loadMore already triggered during momentum');
+      console.log(
+        '[PurchaseOrderList] loadMore already triggered during momentum',
+      );
       return;
     }
 
@@ -236,13 +280,19 @@ const PurchaseOrderList = () => {
       console.log('[PurchaseOrderList] Fetching order detail:', id);
       const response = await ApiService.get(`/purchase/orders/${id}`);
 
-      console.log('[PurchaseOrderList] Order detail response:', JSON.stringify(response, null, 2));
+      console.log(
+        '[PurchaseOrderList] Order detail response:',
+        JSON.stringify(response, null, 2),
+      );
 
       if (response.success && response.data && response.data.data) {
         setSelectedOrder(response.data.data);
         setShowOrderDetail(true);
       } else {
-        Alert.alert('Error', response.error || response.message || 'Failed to load order details');
+        Alert.alert(
+          'Error',
+          response.error || response.message || 'Failed to load order details',
+        );
       }
     } catch (error: any) {
       console.error('[PurchaseOrderList] Error fetching order details:', error);
@@ -257,20 +307,27 @@ const PurchaseOrderList = () => {
       'Delete Order',
       `Are you sure you want to delete order ${poNumber}?`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        {text: 'Cancel', style: 'cancel'},
         {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             try {
               setActionLoading(true);
-              const response = await ApiService.delete(`/purchase/orders/${id}`);
+              const response = await ApiService.delete(
+                `/purchase/orders/${id}`,
+              );
 
               if (response.success) {
                 Alert.alert('Success', 'Order deleted successfully');
                 onRefresh();
               } else {
-                Alert.alert('Error', response.error || response.message || 'Failed to delete order');
+                Alert.alert(
+                  'Error',
+                  response.error ||
+                    response.message ||
+                    'Failed to delete order',
+                );
               }
             } catch (error: any) {
               Alert.alert('Error', error.message || 'Failed to delete order');
@@ -279,12 +336,15 @@ const PurchaseOrderList = () => {
             }
           },
         },
-      ]
+      ],
     );
   };
 
   const handleEditOrder = (order: PurchaseOrder) => {
-    (navigation as any).navigate('PurchaseOrderCreate', { editMode: true, orderId: order.po_hdr_id });
+    (navigation as any).navigate('PurchaseOrderCreate', {
+      editMode: true,
+      orderId: order.po_hdr_id,
+    });
   };
 
   const getStatusColor = (status: string) => {
@@ -317,14 +377,21 @@ const PurchaseOrderList = () => {
       // If attachment has an ID (from files_t table), use the download API endpoint
       if (attachment.id) {
         const downloadUrl = `${FILE_BASE_URL}/api/files/${attachment.id}/download`;
-        console.log('[PurchaseOrderList] Opening attachment via download API:', downloadUrl);
-        
-        const supported = await Linking.canOpenURL(downloadUrl);
-        if (supported) {
-          await Linking.openURL(downloadUrl);
-        } else {
-          Alert.alert('Error', 'Cannot open this file. Please try from the web.');
-        }
+        console.log(
+          '[PurchaseOrderList] Opening attachment via download API:',
+          downloadUrl,
+        );
+
+        await SessionGuardService.runExternalActivity(
+          'purchase_order_attachment_viewer',
+          async () => {
+            const supported = await Linking.canOpenURL(downloadUrl);
+            if (!supported) {
+              throw new Error('Unsupported attachment URL');
+            }
+            await Linking.openURL(downloadUrl);
+          },
+        );
         return;
       }
 
@@ -337,14 +404,18 @@ const PurchaseOrderList = () => {
       if (!url.startsWith('http')) {
         url = `${FILE_BASE_URL}/${url.replace(/^\/+/, '')}`;
       }
-      
+
       console.log('[PurchaseOrderList] Opening legacy attachment:', url);
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert('Error', 'Cannot open this file. Please try from the web.');
-      }
+      await SessionGuardService.runExternalActivity(
+        'purchase_order_attachment_viewer',
+        async () => {
+          const supported = await Linking.canOpenURL(url);
+          if (!supported) {
+            throw new Error('Unsupported attachment URL');
+          }
+          await Linking.openURL(url);
+        },
+      );
     } catch (error: any) {
       console.error('[PurchaseOrderList] Error opening attachment:', error);
       Alert.alert('Error', 'Failed to open file');
@@ -354,12 +425,28 @@ const PurchaseOrderList = () => {
   const getFileIcon = (mimeType?: string | null, fileName?: string | null) => {
     const name = fileName?.toLowerCase() || '';
     const mime = mimeType?.toLowerCase() || '';
-    
+
     if (mime.includes('pdf') || name.endsWith('.pdf')) return 'document-text';
-    if (mime.includes('image') || /\.(jpg|jpeg|png|gif)$/.test(name)) return 'image';
-    if (mime.includes('word') || name.endsWith('.doc') || name.endsWith('.docx')) return 'document';
-    if (mime.includes('excel') || name.endsWith('.xls') || name.endsWith('.xlsx')) return 'stats-chart';
-    if (mime.includes('presentation') || name.endsWith('.ppt') || name.endsWith('.pptx')) return 'easel';
+    if (mime.includes('image') || /\.(jpg|jpeg|png|gif)$/.test(name))
+      return 'image';
+    if (
+      mime.includes('word') ||
+      name.endsWith('.doc') ||
+      name.endsWith('.docx')
+    )
+      return 'document';
+    if (
+      mime.includes('excel') ||
+      name.endsWith('.xls') ||
+      name.endsWith('.xlsx')
+    )
+      return 'stats-chart';
+    if (
+      mime.includes('presentation') ||
+      name.endsWith('.ppt') ||
+      name.endsWith('.pptx')
+    )
+      return 'easel';
     return 'document-attach';
   };
 
@@ -399,8 +486,13 @@ const PurchaseOrderList = () => {
         visible={showFilters}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setShowFilters(false)}>
-        <Block flex={1} style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} justify="flex-end">
+        onRequestClose={() => setShowFilters(false)}
+      >
+        <Block
+          flex={1}
+          style={{backgroundColor: 'rgba(0,0,0,0.5)'}}
+          justify="flex-end"
+        >
           <Block
             white
             padding={sizes.sm}
@@ -408,9 +500,16 @@ const PurchaseOrderList = () => {
               borderTopLeftRadius: sizes.cardRadius * 2,
               borderTopRightRadius: sizes.cardRadius * 2,
               maxHeight: '80%',
-            }}>
+            }}
+          >
             {/* Header */}
-            <Block flex={0} row justify="space-between" align="center" marginBottom={sizes.sm}>
+            <Block
+              flex={0}
+              row
+              justify="space-between"
+              align="center"
+              marginBottom={sizes.sm}
+            >
               <Text h5 semibold>
                 Advanced Filters
               </Text>
@@ -426,29 +525,41 @@ const PurchaseOrderList = () => {
                   Order Status
                 </Text>
                 <Block row wrap>
-                  {['DRAFT', 'INITIATED', 'APPROVED', 'REJECTED', 'CANCELLED', 'CLOSED', 'COMPLETED'].map(
-                    (status) => (
-                      <Pressable
-                        key={status}
-                        onPress={() => setPoStatus(poStatus === status ? '' : status)}
-                        style={{
-                          paddingHorizontal: sizes.sm,
-                          paddingVertical: sizes.xs,
-                          borderRadius: sizes.cardRadius,
-                          marginRight: sizes.xs,
-                          marginBottom: sizes.xs,
-                          backgroundColor:
-                            poStatus === status ? colors.primary : `${String(colors.gray)}20`,
-                        }}>
-                        <Text
-                          semibold
-                          size={12}
-                          color={poStatus === status ? colors.white : colors.text}>
-                          {status}
-                        </Text>
-                      </Pressable>
-                    )
-                  )}
+                  {[
+                    'DRAFT',
+                    'INITIATED',
+                    'APPROVED',
+                    'REJECTED',
+                    'CANCELLED',
+                    'CLOSED',
+                    'COMPLETED',
+                  ].map((status) => (
+                    <Pressable
+                      key={status}
+                      onPress={() =>
+                        setPoStatus(poStatus === status ? '' : status)
+                      }
+                      style={{
+                        paddingHorizontal: sizes.sm,
+                        paddingVertical: sizes.xs,
+                        borderRadius: sizes.cardRadius,
+                        marginRight: sizes.xs,
+                        marginBottom: sizes.xs,
+                        backgroundColor:
+                          poStatus === status
+                            ? colors.primary
+                            : `${String(colors.gray)}20`,
+                      }}
+                    >
+                      <Text
+                        semibold
+                        size={12}
+                        color={poStatus === status ? colors.white : colors.text}
+                      >
+                        {status}
+                      </Text>
+                    </Pressable>
+                  ))}
                 </Block>
               </Block>
 
@@ -458,27 +569,33 @@ const PurchaseOrderList = () => {
                   Order Type
                 </Text>
                 <Block row wrap>
-                  {['STANDARD', 'CONTRACT', 'PLANNED', 'BLANKET'].map((type) => (
-                    <Pressable
-                      key={type}
-                      onPress={() => setPoType(poType === type ? '' : type)}
-                      style={{
-                        paddingHorizontal: sizes.sm,
-                        paddingVertical: sizes.xs,
-                        borderRadius: sizes.cardRadius,
-                        marginRight: sizes.xs,
-                        marginBottom: sizes.xs,
-                        backgroundColor:
-                          poType === type ? colors.primary : `${String(colors.gray)}20`,
-                      }}>
-                      <Text
-                        semibold
-                        size={12}
-                        color={poType === type ? colors.white : colors.text}>
-                        {type}
-                      </Text>
-                    </Pressable>
-                  ))}
+                  {['STANDARD', 'CONTRACT', 'PLANNED', 'BLANKET'].map(
+                    (type) => (
+                      <Pressable
+                        key={type}
+                        onPress={() => setPoType(poType === type ? '' : type)}
+                        style={{
+                          paddingHorizontal: sizes.sm,
+                          paddingVertical: sizes.xs,
+                          borderRadius: sizes.cardRadius,
+                          marginRight: sizes.xs,
+                          marginBottom: sizes.xs,
+                          backgroundColor:
+                            poType === type
+                              ? colors.primary
+                              : `${String(colors.gray)}20`,
+                        }}
+                      >
+                        <Text
+                          semibold
+                          size={12}
+                          color={poType === type ? colors.white : colors.text}
+                        >
+                          {type}
+                        </Text>
+                      </Pressable>
+                    ),
+                  )}
                 </Block>
               </Block>
 
@@ -504,9 +621,12 @@ const PurchaseOrderList = () => {
                         borderColor: `${String(colors.gray)}50`,
                         borderRadius: sizes.cardRadius,
                         backgroundColor: colors.card,
-                      }}>
+                      }}
+                    >
                       <Text size={12}>
-                        {fromDate ? formatDateDisplay(fromDate.toISOString()) : 'Select'}
+                        {fromDate
+                          ? formatDateDisplay(fromDate.toISOString())
+                          : 'Select'}
                       </Text>
                     </Pressable>
                   </Block>
@@ -527,9 +647,12 @@ const PurchaseOrderList = () => {
                         borderColor: `${String(colors.gray)}50`,
                         borderRadius: sizes.cardRadius,
                         backgroundColor: colors.card,
-                      }}>
+                      }}
+                    >
                       <Text size={12}>
-                        {toDate ? formatDateDisplay(toDate.toISOString()) : 'Select'}
+                        {toDate
+                          ? formatDateDisplay(toDate.toISOString())
+                          : 'Select'}
                       </Text>
                     </Pressable>
                   </Block>
@@ -542,7 +665,8 @@ const PurchaseOrderList = () => {
                       setFromDate(null);
                       setToDate(null);
                     }}
-                    style={{ marginTop: sizes.xs }}>
+                    style={{marginTop: sizes.xs}}
+                  >
                     <Text size={12} color={colors.danger}>
                       Clear Dates
                     </Text>
@@ -611,10 +735,10 @@ const PurchaseOrderList = () => {
                 </Text>
                 <Block row wrap>
                   {[
-                    { label: 'Date Created', value: 'created_at' },
-                    { label: 'PO Date', value: 'po_date' },
-                    { label: 'Amount', value: 'po_grand_total' },
-                    { label: 'Status', value: 'po_status' },
+                    {label: 'Date Created', value: 'created_at'},
+                    {label: 'PO Date', value: 'po_date'},
+                    {label: 'Amount', value: 'po_grand_total'},
+                    {label: 'Status', value: 'po_status'},
                   ].map((sort) => (
                     <Pressable
                       key={sort.value}
@@ -626,12 +750,18 @@ const PurchaseOrderList = () => {
                         marginRight: sizes.xs,
                         marginBottom: sizes.xs,
                         backgroundColor:
-                          sortBy === sort.value ? colors.primary : `${String(colors.gray)}20`,
-                      }}>
+                          sortBy === sort.value
+                            ? colors.primary
+                            : `${String(colors.gray)}20`,
+                      }}
+                    >
                       <Text
                         semibold
                         size={12}
-                        color={sortBy === sort.value ? colors.white : colors.text}>
+                        color={
+                          sortBy === sort.value ? colors.white : colors.text
+                        }
+                      >
                         {sort.label}
                       </Text>
                     </Pressable>
@@ -653,9 +783,16 @@ const PurchaseOrderList = () => {
                       borderRadius: sizes.cardRadius,
                       marginRight: sizes.xs,
                       backgroundColor:
-                        sortOrder === 'asc' ? colors.primary : `${String(colors.gray)}20`,
-                    }}>
-                    <Text semibold size={12} color={sortOrder === 'asc' ? colors.white : colors.text}>
+                        sortOrder === 'asc'
+                          ? colors.primary
+                          : `${String(colors.gray)}20`,
+                    }}
+                  >
+                    <Text
+                      semibold
+                      size={12}
+                      color={sortOrder === 'asc' ? colors.white : colors.text}
+                    >
                       Ascending
                     </Text>
                   </Pressable>
@@ -666,18 +803,21 @@ const PurchaseOrderList = () => {
                       paddingVertical: sizes.xs,
                       borderRadius: sizes.cardRadius,
                       backgroundColor:
-                        sortOrder === 'desc' ? colors.primary : `${String(colors.gray)}20`,
-                    }}>
+                        sortOrder === 'desc'
+                          ? colors.primary
+                          : `${String(colors.gray)}20`,
+                    }}
+                  >
                     <Text
                       semibold
                       size={12}
-                      color={sortOrder === 'desc' ? colors.white : colors.text}>
+                      color={sortOrder === 'desc' ? colors.white : colors.text}
+                    >
                       Descending
                     </Text>
                   </Pressable>
                 </Block>
               </Block>
-            
 
               {/* Action Buttons */}
               <Block flex={0} row marginTop={sizes.sm}>
@@ -685,7 +825,8 @@ const PurchaseOrderList = () => {
                   flex={1}
                   outlined
                   marginRight={sizes.s}
-                  onPress={clearFilters}>
+                  onPress={clearFilters}
+                >
                   <Text semibold primary>
                     Clear All
                   </Text>
@@ -746,17 +887,27 @@ const PurchaseOrderList = () => {
     );
   };
 
-  const renderOrderItem = ({ item }: { item: PurchaseOrder }) => (
+  const renderOrderItem = ({item}: {item: PurchaseOrder}) => (
     <Pressable
       onPress={() => fetchOrderDetail(item.po_hdr_id)}
-      style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}>
+      style={({pressed}) => [{opacity: pressed ? 0.7 : 1}]}
+    >
       <Block
         card
         padding={sizes.sm}
         marginBottom={sizes.sm}
-        style={{ borderLeftWidth: 4, borderLeftColor: getStatusColor(item.po_status) }}>
+        style={{
+          borderLeftWidth: 4,
+          borderLeftColor: getStatusColor(item.po_status),
+        }}
+      >
         {/* Row 1: PO Number and Status Badge */}
-        <Block row justify="space-between" align="center" marginBottom={sizes.xs}>
+        <Block
+          row
+          justify="space-between"
+          align="center"
+          marginBottom={sizes.xs}
+        >
           <Text h5 semibold>
             {item.po_number}
           </Text>
@@ -765,8 +916,13 @@ const PurchaseOrderList = () => {
             paddingHorizontal={sizes.xs}
             paddingVertical={2}
             radius={4}
-            style={{ backgroundColor: getStatusColor(item.po_status) + '20' }}>
-            <Text size={10} semibold style={{ color: getStatusColor(item.po_status) }}>
+            style={{backgroundColor: getStatusColor(item.po_status) + '20'}}
+          >
+            <Text
+              size={10}
+              semibold
+              style={{color: getStatusColor(item.po_status)}}
+            >
               {item.po_status}
             </Text>
           </Block>
@@ -785,9 +941,7 @@ const PurchaseOrderList = () => {
             <Text size={11} gray>
               PO Date
             </Text>
-            <Text size={12}>
-              {formatDateDisplay(item.po_date)}
-            </Text>
+            <Text size={12}>{formatDateDisplay(item.po_date)}</Text>
           </Block>
 
           {item.delivery_date && (
@@ -795,9 +949,7 @@ const PurchaseOrderList = () => {
               <Text size={11} gray>
                 Delivery Date
               </Text>
-              <Text size={12}>
-                {formatDateDisplay(item.delivery_date)}
-              </Text>
+              <Text size={12}>{formatDateDisplay(item.delivery_date)}</Text>
             </Block>
           )}
         </Block>
@@ -818,7 +970,8 @@ const PurchaseOrderList = () => {
         {item.source && (
           <Block row marginTop={sizes.xs}>
             <Text size={11} color={colors.info}>
-              Source: {item.source} {item.reference_number ? `(${item.reference_number})` : ''}
+              Source: {item.source}{' '}
+              {item.reference_number ? `(${item.reference_number})` : ''}
             </Text>
           </Block>
         )}
@@ -829,15 +982,17 @@ const PurchaseOrderList = () => {
   const renderOrderDetailModal = () => {
     if (!selectedOrder) return null;
 
-    const { order, lines, bill_to_address, ship_to_address, summary } = selectedOrder;
+    const {order, lines, bill_to_address, ship_to_address, summary} =
+      selectedOrder;
 
     return (
       <Modal
         visible={showOrderDetail}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setShowOrderDetail(false)}>
-        <Block flex={1} style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+        onRequestClose={() => setShowOrderDetail(false)}
+      >
+        <Block flex={1} style={{backgroundColor: 'rgba(0,0,0,0.5)'}}>
           <Block
             flex={1}
             style={{
@@ -845,7 +1000,8 @@ const PurchaseOrderList = () => {
               marginTop: 50,
               borderTopLeftRadius: sizes.cardRadius * 2,
               borderTopRightRadius: sizes.cardRadius * 2,
-            }}>
+            }}
+          >
             {/* Header */}
             <Block
               flex={0}
@@ -856,7 +1012,8 @@ const PurchaseOrderList = () => {
               style={{
                 borderBottomWidth: 1,
                 borderBottomColor: `${String(colors.gray)}30`,
-              }}>
+              }}
+            >
               <Text h5 semibold>
                 Order Details
               </Text>
@@ -867,29 +1024,35 @@ const PurchaseOrderList = () => {
             </Block>
 
             {/* Content */}
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: sizes.sm }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{padding: sizes.sm}}
+              nestedScrollEnabled={true}
+              scrollEventThrottle={16}
+            >
               {/* Order Header Info */}
               <Block
                 flex={0}
                 padding={sizes.sm}
                 radius={sizes.cardRadius}
                 marginBottom={sizes.sm}
-                style={{ backgroundColor: colors.background }}>
+                style={{backgroundColor: colors.background}}
+              >
                 <Text h5 semibold marginBottom={sizes.sm}>
                   Order Info
                 </Text>
 
                 <Block row marginBottom={sizes.xs}>
-                  <Text gray style={{ flex: 1 }}>
+                  <Text gray style={{flex: 1}}>
                     PO Number:
                   </Text>
-                  <Text semibold style={{ flex: 2 }}>
+                  <Text semibold style={{flex: 2}}>
                     {order.po_number}
                   </Text>
                 </Block>
 
                 <Block row marginBottom={sizes.xs}>
-                  <Text gray style={{ flex: 1 }}>
+                  <Text gray style={{flex: 1}}>
                     Status:
                   </Text>
                   <Block
@@ -900,38 +1063,42 @@ const PurchaseOrderList = () => {
                     style={{
                       backgroundColor: getStatusColor(order.po_status) + '20',
                       marginLeft: 'auto',
-                    }}>
-                    <Text semibold style={{ color: getStatusColor(order.po_status) }}>
+                    }}
+                  >
+                    <Text
+                      semibold
+                      style={{color: getStatusColor(order.po_status)}}
+                    >
                       {order.po_status}
                     </Text>
                   </Block>
                 </Block>
 
                 <Block row marginBottom={sizes.xs}>
-                  <Text gray style={{ flex: 1 }}>
+                  <Text gray style={{flex: 1}}>
                     PO Date:
                   </Text>
-                  <Text semibold style={{ flex: 2 }}>
+                  <Text semibold style={{flex: 2}}>
                     {formatDateDisplay(order.po_date)}
                   </Text>
                 </Block>
 
                 {order.delivery_date && (
                   <Block row marginBottom={sizes.xs}>
-                    <Text gray style={{ flex: 1 }}>
+                    <Text gray style={{flex: 1}}>
                       Delivery Date:
                     </Text>
-                    <Text semibold style={{ flex: 2 }}>
+                    <Text semibold style={{flex: 2}}>
                       {formatDateDisplay(order.delivery_date)}
                     </Text>
                   </Block>
                 )}
 
                 <Block row marginBottom={sizes.xs}>
-                  <Text gray style={{ flex: 1 }}>
+                  <Text gray style={{flex: 1}}>
                     Type:
                   </Text>
-                  <Text semibold style={{ flex: 2 }}>
+                  <Text semibold style={{flex: 2}}>
                     {order.po_type || 'STANDARD'}
                   </Text>
                 </Block>
@@ -943,26 +1110,27 @@ const PurchaseOrderList = () => {
                 padding={sizes.sm}
                 radius={sizes.cardRadius}
                 marginBottom={sizes.sm}
-                style={{ backgroundColor: colors.background }}>
+                style={{backgroundColor: colors.background}}
+              >
                 <Text h5 semibold marginBottom={sizes.sm}>
                   Supplier Info
                 </Text>
 
                 <Block row marginBottom={sizes.xs}>
-                  <Text gray style={{ flex: 1 }}>
+                  <Text gray style={{flex: 1}}>
                     Supplier:
                   </Text>
-                  <Text semibold style={{ flex: 2 }}>
+                  <Text semibold style={{flex: 2}}>
                     {order.supplier_name}
                   </Text>
                 </Block>
 
                 {order.supplier_site_name && (
                   <Block row marginBottom={sizes.xs}>
-                    <Text gray style={{ flex: 1 }}>
+                    <Text gray style={{flex: 1}}>
                       Site:
                     </Text>
-                    <Text semibold style={{ flex: 2 }}>
+                    <Text semibold style={{flex: 2}}>
                       {order.supplier_site_name}
                     </Text>
                   </Block>
@@ -970,10 +1138,10 @@ const PurchaseOrderList = () => {
 
                 {order.created_by_name && (
                   <Block row marginBottom={sizes.xs}>
-                    <Text gray style={{ flex: 1 }}>
+                    <Text gray style={{flex: 1}}>
                       Created By:
                     </Text>
-                    <Text semibold style={{ flex: 2 }}>
+                    <Text semibold style={{flex: 2}}>
                       {order.created_by_name}
                     </Text>
                   </Block>
@@ -981,144 +1149,219 @@ const PurchaseOrderList = () => {
               </Block>
 
               {/* Additional Details */}
-              {(order.payment_term_name || order.payment_method_name || order.delivery_term_name ||
-                order.insurance_term_name || order.freight_carrier_name || order.supplier_reference_no ||
-                order.reference_number || bill_to_address || order.remarks) && (
+              {(order.payment_term_name ||
+                order.payment_method_name ||
+                order.delivery_term_name ||
+                order.insurance_term_name ||
+                order.freight_carrier_name ||
+                order.supplier_reference_no ||
+                order.reference_number ||
+                bill_to_address ||
+                order.remarks) && (
                 <Block
                   flex={0}
                   padding={sizes.sm}
                   radius={sizes.cardRadius}
                   marginBottom={sizes.sm}
-                  style={{ backgroundColor: colors.background }}>
+                  style={{backgroundColor: colors.background}}
+                >
                   <Text h5 semibold marginBottom={sizes.sm}>
                     Additional Details
                   </Text>
 
                   {order.payment_term_name && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Payment Terms:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.payment_term_name}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Payment Terms:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.payment_term_name}
+                      </Text>
                     </Block>
                   )}
 
                   {order.payment_method_name && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Payment Method:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.payment_method_name}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Payment Method:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.payment_method_name}
+                      </Text>
                     </Block>
                   )}
 
                   {order.delivery_term_name && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Delivery Terms:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.delivery_term_name}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Delivery Terms:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.delivery_term_name}
+                      </Text>
                     </Block>
                   )}
 
                   {order.insurance_term_name && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Insurance Terms:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.insurance_term_name}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Insurance Terms:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.insurance_term_name}
+                      </Text>
                     </Block>
                   )}
 
                   {order.freight_carrier_name && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Freight Carrier:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.freight_carrier_name}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Freight Carrier:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.freight_carrier_name}
+                      </Text>
                     </Block>
                   )}
 
                   {order.supplier_reference_no && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Supplier Ref:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.supplier_reference_no}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Supplier Ref:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.supplier_reference_no}
+                      </Text>
                     </Block>
                   )}
 
                   {order.reference_number && (
                     <Block row marginBottom={sizes.xs}>
-                      <Text gray style={{ flex: 1 }}>Reference No:</Text>
-                      <Text semibold style={{ flex: 2 }}>{order.reference_number}</Text>
+                      <Text gray style={{flex: 1}}>
+                        Reference No:
+                      </Text>
+                      <Text semibold style={{flex: 2}}>
+                        {order.reference_number}
+                      </Text>
                     </Block>
                   )}
 
                   {bill_to_address && (
                     <Block marginBottom={sizes.xs}>
-                      <Text gray marginBottom={4}>Bill To:</Text>
-                      <Text semibold size={12}>{bill_to_address}</Text>
+                      <Text gray marginBottom={4}>
+                        Bill To:
+                      </Text>
+                      <Text semibold size={12}>
+                        {bill_to_address}
+                      </Text>
                     </Block>
                   )}
 
                   {ship_to_address && ship_to_address !== bill_to_address && (
                     <Block marginBottom={sizes.xs}>
-                      <Text gray marginBottom={4}>Ship To:</Text>
-                      <Text semibold size={12}>{ship_to_address}</Text>
+                      <Text gray marginBottom={4}>
+                        Ship To:
+                      </Text>
+                      <Text semibold size={12}>
+                        {ship_to_address}
+                      </Text>
                     </Block>
                   )}
 
                   {order.remarks && (
                     <Block marginBottom={sizes.xs}>
-                      <Text gray marginBottom={4}>Remarks:</Text>
-                      <Text semibold size={12}>{order.remarks}</Text>
+                      <Text gray marginBottom={4}>
+                        Remarks:
+                      </Text>
+                      <Text semibold size={12}>
+                        {order.remarks}
+                      </Text>
                     </Block>
                   )}
                 </Block>
               )}
 
               {/* Additional Charges */}
-              {(Number(order.packing_charges || 0) > 0 || Number(order.transport_charges || 0) > 0 ||
-                Number(order.insurance_charges || 0) > 0 || Number(order.unloading_charges || 0) > 0 ||
-                Number(order.other_frieght_amount || 0) > 0 || Number(order.other_tax_amount || 0) > 0) && (
+              {(Number(order.packing_charges || 0) > 0 ||
+                Number(order.transport_charges || 0) > 0 ||
+                Number(order.insurance_charges || 0) > 0 ||
+                Number(order.unloading_charges || 0) > 0 ||
+                Number(order.other_frieght_amount || 0) > 0 ||
+                Number(order.other_tax_amount || 0) > 0) && (
                 <Block
                   flex={0}
                   padding={sizes.sm}
                   radius={sizes.cardRadius}
                   marginBottom={sizes.sm}
-                  style={{ backgroundColor: colors.background }}>
+                  style={{backgroundColor: colors.background}}
+                >
                   <Text h5 semibold marginBottom={sizes.sm}>
                     Additional Charges
                   </Text>
 
                   {Number(order.packing_charges || 0) > 0 && (
                     <Block row justify="space-between" marginBottom={sizes.xs}>
-                      <Text gray size={12}>Packing Charges:</Text>
-                      <Text semibold size={12}>₹{Number(order.packing_charges).toFixed(2)}</Text>
+                      <Text gray size={12}>
+                        Packing Charges:
+                      </Text>
+                      <Text semibold size={12}>
+                        ₹{Number(order.packing_charges).toFixed(2)}
+                      </Text>
                     </Block>
                   )}
 
                   {Number(order.transport_charges || 0) > 0 && (
                     <Block row justify="space-between" marginBottom={sizes.xs}>
-                      <Text gray size={12}>Transport Charges:</Text>
-                      <Text semibold size={12}>₹{Number(order.transport_charges).toFixed(2)}</Text>
+                      <Text gray size={12}>
+                        Transport Charges:
+                      </Text>
+                      <Text semibold size={12}>
+                        ₹{Number(order.transport_charges).toFixed(2)}
+                      </Text>
                     </Block>
                   )}
 
                   {Number(order.insurance_charges || 0) > 0 && (
                     <Block row justify="space-between" marginBottom={sizes.xs}>
-                      <Text gray size={12}>Insurance Charges:</Text>
-                      <Text semibold size={12}>₹{Number(order.insurance_charges).toFixed(2)}</Text>
+                      <Text gray size={12}>
+                        Insurance Charges:
+                      </Text>
+                      <Text semibold size={12}>
+                        ₹{Number(order.insurance_charges).toFixed(2)}
+                      </Text>
                     </Block>
                   )}
 
                   {Number(order.unloading_charges || 0) > 0 && (
                     <Block row justify="space-between" marginBottom={sizes.xs}>
-                      <Text gray size={12}>Unloading Charges:</Text>
-                      <Text semibold size={12}>₹{Number(order.unloading_charges).toFixed(2)}</Text>
+                      <Text gray size={12}>
+                        Unloading Charges:
+                      </Text>
+                      <Text semibold size={12}>
+                        ₹{Number(order.unloading_charges).toFixed(2)}
+                      </Text>
                     </Block>
                   )}
 
                   {Number(order.other_frieght_amount || 0) > 0 && (
                     <Block row justify="space-between" marginBottom={sizes.xs}>
-                      <Text gray size={12}>Other Freight:</Text>
-                      <Text semibold size={12}>₹{Number(order.other_frieght_amount).toFixed(2)}</Text>
+                      <Text gray size={12}>
+                        Other Freight:
+                      </Text>
+                      <Text semibold size={12}>
+                        ₹{Number(order.other_frieght_amount).toFixed(2)}
+                      </Text>
                     </Block>
                   )}
 
                   {Number(order.other_tax_amount || 0) > 0 && (
                     <Block row justify="space-between">
-                      <Text gray size={12}>Other Tax:</Text>
-                      <Text semibold size={12}>₹{Number(order.other_tax_amount).toFixed(2)}</Text>
+                      <Text gray size={12}>
+                        Other Tax:
+                      </Text>
+                      <Text semibold size={12}>
+                        ₹{Number(order.other_tax_amount).toFixed(2)}
+                      </Text>
                     </Block>
                   )}
                 </Block>
@@ -1126,133 +1369,177 @@ const PurchaseOrderList = () => {
 
               {/* Line Items */}
               {lines && lines.length > 0 && (
-                <Block
-                  flex={0}
-                  padding={sizes.sm}
-                  radius={sizes.cardRadius}
-                  marginBottom={sizes.sm}
-                  style={{ backgroundColor: colors.background }}>
-                  <Text h5 semibold marginBottom={sizes.sm}>
-                    Order Items ({lines.length})
-                  </Text>
+                <ZoomableView minScale={1} maxScale={3}>
+                  <Block
+                    flex={0}
+                    padding={sizes.sm}
+                    radius={sizes.cardRadius}
+                    marginBottom={sizes.sm}
+                    style={{backgroundColor: colors.background}}
+                  >
+                    <Text h5 semibold marginBottom={sizes.sm}>
+                      Order Items ({lines.length})
+                    </Text>
 
-                  {lines.map((line: any, index: number) => (
-                    <Block
-                      key={index}
-                      padding={sizes.sm}
-                      marginBottom={sizes.xs}
-                      radius={sizes.cardRadius}
-                      style={{
-                        backgroundColor: colors.card,
-                        borderLeftWidth: 3,
-                        borderLeftColor: colors.primary,
-                      }}>
-                      <Block row justify="space-between" marginBottom={sizes.xs}>
-                        <Text semibold style={{ flex: 1 }}>
-                          {String(line.concatenated_product || line.product_name || line.product_code || 'Unknown')}
-                        </Text>
-                        <Text semibold primary size={12}>
-                          ₹{Number(line.line_total || 0).toFixed(2)}
-                        </Text>
-                      </Block>
-
-                      {line.product_code && (
-                        <Text size={11} gray marginBottom={sizes.xs}>
-                          Code: {String(line.product_code)}
-                        </Text>
-                      )}
-
-                      <Block row justify="space-between" marginBottom={sizes.xs}>
-                        <Text size={12}>Qty: {Number(line.qty || 0)}</Text>
-                        <Text size={12}>@₹{Number(line.unit_price || 0).toFixed(2)}</Text>
-                      </Block>
-
-                      {line.uom_code && (
-                        <Text size={11} gray marginBottom={sizes.xs}>
-                          UOM: {String(line.uom_code)}
-                        </Text>
-                      )}
-
-                      {Number(line.discount_percentage || 0) > 0 && (
-                        <Block row justify="space-between" marginBottom={sizes.xs}>
-                          <Text size={11} gray>Discount:</Text>
-                          <Text size={12}>{Number(line.discount_percentage)}%</Text>
-                        </Block>
-                      )}
-
-                      {Number(line.tax_amount || 0) > 0 && (
-                        <Block row justify="space-between">
-                          <Text size={11} gray>Tax: {String(line.tax_group_name || '')}</Text>
-                          <Text size={12} primary>
-                            ₹{Number(line.tax_amount).toFixed(2)}
+                    {lines.map((line: any, index: number) => (
+                      <Block
+                        key={index}
+                        padding={sizes.sm}
+                        marginBottom={sizes.xs}
+                        radius={sizes.cardRadius}
+                        style={{
+                          backgroundColor: colors.card,
+                          borderLeftWidth: 3,
+                          borderLeftColor: colors.primary,
+                        }}
+                      >
+                        <Block
+                          row
+                          justify="space-between"
+                          marginBottom={sizes.xs}
+                        >
+                          <Text semibold style={{flex: 1}}>
+                            {String(
+                              line.concatenated_product ||
+                                line.product_name ||
+                                line.product_code ||
+                                'Unknown',
+                            )}
+                          </Text>
+                          <Text semibold primary size={12}>
+                            ₹{Number(line.line_total || 0).toFixed(2)}
                           </Text>
                         </Block>
-                      )}
 
-                      {line.hsn_code_name && (
-                        <Text size={10} gray marginTop={sizes.xs}>
-                          HSN: {String(line.hsn_code_name)}
-                        </Text>
-                      )}
-                    </Block>
-                  ))}
-                </Block>
+                        {line.product_code && (
+                          <Text size={11} gray marginBottom={sizes.xs}>
+                            Code: {String(line.product_code)}
+                          </Text>
+                        )}
+
+                        <Block
+                          row
+                          justify="space-between"
+                          marginBottom={sizes.xs}
+                        >
+                          <Text size={12}>Qty: {Number(line.qty || 0)}</Text>
+                          <Text size={12}>
+                            @₹{Number(line.unit_price || 0).toFixed(2)}
+                          </Text>
+                        </Block>
+
+                        {line.uom_code && (
+                          <Text size={11} gray marginBottom={sizes.xs}>
+                            UOM: {String(line.uom_code)}
+                          </Text>
+                        )}
+
+                        {Number(line.discount_percentage || 0) > 0 && (
+                          <Block
+                            row
+                            justify="space-between"
+                            marginBottom={sizes.xs}
+                          >
+                            <Text size={11} gray>
+                              Discount:
+                            </Text>
+                            <Text size={12}>
+                              {Number(line.discount_percentage)}%
+                            </Text>
+                          </Block>
+                        )}
+
+                        {Number(line.tax_amount || 0) > 0 && (
+                          <Block row justify="space-between">
+                            <Text size={11} gray>
+                              Tax: {String(line.tax_group_name || '')}
+                            </Text>
+                            <Text size={12} primary>
+                              ₹{Number(line.tax_amount).toFixed(2)}
+                            </Text>
+                          </Block>
+                        )}
+
+                        {line.hsn_code_name && (
+                          <Text size={10} gray marginTop={sizes.xs}>
+                            HSN: {String(line.hsn_code_name)}
+                          </Text>
+                        )}
+                      </Block>
+                    ))}
+                  </Block>
+                </ZoomableView>
               )}
 
               {/* Attachments Section */}
-              {selectedOrder?.attachments && Array.isArray(selectedOrder.attachments) && selectedOrder.attachments.length > 0 && (
-                <Block
-                  flex={0}
-                  padding={sizes.sm}
-                  radius={sizes.cardRadius}
-                  marginBottom={sizes.sm}
-                  style={{ backgroundColor: colors.background }}>
-                  <Text h5 semibold marginBottom={sizes.sm}>
-                    Attachments ({selectedOrder.attachments.length})
-                  </Text>
+              {selectedOrder?.attachments &&
+                Array.isArray(selectedOrder.attachments) &&
+                selectedOrder.attachments.length > 0 && (
+                  <Block
+                    flex={0}
+                    padding={sizes.sm}
+                    radius={sizes.cardRadius}
+                    marginBottom={sizes.sm}
+                    style={{backgroundColor: colors.background}}
+                  >
+                    <Text h5 semibold marginBottom={sizes.sm}>
+                      Attachments ({selectedOrder.attachments.length})
+                    </Text>
 
-                  {selectedOrder.attachments.map((attachment: Attachment, index: number) => (
-                    <Pressable
-                      key={index}
-                      onPress={() => handleOpenAttachment(attachment)}
-                      style={({ pressed }) => ([
-                        {
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          backgroundColor: colors.card,
-                          padding: sizes.sm,
-                          borderRadius: sizes.cardRadius,
-                          marginBottom: sizes.xs,
-                          borderLeftWidth: 3,
-                          borderLeftColor: colors.info,
-                          opacity: pressed ? 0.7 : 1,
-                        },
-                      ])}>
-                      <Ionicons
-                        name={getFileIcon(attachment.mime_type, attachment.name) as any}
-                        size={24}
-                        color={colors.primary}
-                      />
-                      <Block flex={1} marginLeft={sizes.sm}>
-                        <Text semibold numberOfLines={1}>
-                          {attachment.name}
-                        </Text>
-                        {attachment.size && (
-                          <Text size={11} gray>
-                            {formatFileSize(attachment.size)}
-                          </Text>
-                        )}
-                        {attachment.source === 'web' && (
-                          <Text size={10} style={{ color: colors.info }}>
-                            Web upload
-                          </Text>
-                        )}
-                      </Block>
-                      <Ionicons name="open-outline" size={20} color={colors.primary} />
-                    </Pressable>
-                  ))}
-                </Block>
-              )}
+                    {selectedOrder.attachments.map(
+                      (attachment: Attachment, index: number) => (
+                        <Pressable
+                          key={index}
+                          onPress={() => handleOpenAttachment(attachment)}
+                          style={({pressed}) => [
+                            {
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              backgroundColor: colors.card,
+                              padding: sizes.sm,
+                              borderRadius: sizes.cardRadius,
+                              marginBottom: sizes.xs,
+                              borderLeftWidth: 3,
+                              borderLeftColor: colors.info,
+                              opacity: pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={
+                              getFileIcon(
+                                attachment.mime_type,
+                                attachment.name,
+                              ) as any
+                            }
+                            size={24}
+                            color={colors.primary}
+                          />
+                          <Block flex={1} marginLeft={sizes.sm}>
+                            <Text semibold numberOfLines={1}>
+                              {attachment.name}
+                            </Text>
+                            {attachment.size && (
+                              <Text size={11} gray>
+                                {formatFileSize(attachment.size)}
+                              </Text>
+                            )}
+                            {attachment.source === 'web' && (
+                              <Text size={10} style={{color: colors.info}}>
+                                Web upload
+                              </Text>
+                            )}
+                          </Block>
+                          <Ionicons
+                            name="open-outline"
+                            size={20}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+                      ),
+                    )}
+                  </Block>
+                )}
 
               {/* Summary */}
               {summary && (
@@ -1260,7 +1547,8 @@ const PurchaseOrderList = () => {
                   padding={sizes.sm}
                   marginBottom={sizes.xl}
                   radius={sizes.cardRadius}
-                  style={{ backgroundColor: `${String(colors.success)}15` }}>
+                  style={{backgroundColor: `${String(colors.success)}15`}}
+                >
                   <Text h5 semibold marginBottom={sizes.sm}>
                     Order Summary
                   </Text>
@@ -1289,7 +1577,8 @@ const PurchaseOrderList = () => {
                       borderTopColor: colors.gray,
                       paddingTop: sizes.sm,
                       marginTop: sizes.sm,
-                    }}>
+                    }}
+                  >
                     <Block row justify="space-between">
                       <Text h5 semibold color={colors.success}>
                         Grand Total:
@@ -1301,7 +1590,7 @@ const PurchaseOrderList = () => {
                   </Block>
                 </Block>
               )}
-            
+
               {/* Bottom Edit Button — only for editable statuses */}
               {selectedOrder && canEditOrDelete(order.po_status) && (
                 <Block
@@ -1315,14 +1604,16 @@ const PurchaseOrderList = () => {
                     borderTopWidth: 1,
                     borderTopColor: `${String(colors.gray)}20`,
                     paddingBottom: 20,
-                  }}>
+                  }}
+                >
                   <Button
                     flex={1}
                     color={colors.primary}
                     onPress={() => {
                       setShowOrderDetail(false);
                       handleEditOrder(order as PurchaseOrder);
-                    }}>
+                    }}
+                  >
                     <Text white semibold size={13}>
                       EDIT
                     </Text>
@@ -1375,7 +1666,8 @@ const PurchaseOrderList = () => {
               borderRadius: sizes.cardRadius,
               borderWidth: 1,
               borderColor: colors.gray + '30',
-            }}>
+            }}
+          >
             <Ionicons name="search" size={20} color={colors.gray} />
             <TextInput
               placeholder="Search PO number, supplier..."
@@ -1405,7 +1697,8 @@ const PurchaseOrderList = () => {
               borderRadius: sizes.cardRadius,
               justifyContent: 'center',
               alignItems: 'center',
-            }}>
+            }}
+          >
             <Ionicons name="options" size={24} color="#fff" />
           </Pressable>
         </Block>
@@ -1417,7 +1710,11 @@ const PurchaseOrderList = () => {
           </Block>
         ) : orders.length === 0 ? (
           <Block flex={1} align="center" justify="center">
-            <Ionicons name="document-text-outline" size={64} color={colors.gray} />
+            <Ionicons
+              name="document-text-outline"
+              size={64}
+              color={colors.gray}
+            />
             <Text gray marginTop={sizes.sm}>
               No purchase orders found
             </Text>
@@ -1427,7 +1724,13 @@ const PurchaseOrderList = () => {
             data={orders}
             renderItem={renderOrderItem}
             keyExtractor={(item) => item.po_hdr_id.toString()}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[colors.primary]}
+              />
+            }
             onEndReached={loadMoreOrders}
             onEndReachedThreshold={0.1}
             onMomentumScrollBegin={() => {
@@ -1459,7 +1762,8 @@ const PurchaseOrderList = () => {
             backgroundColor: 'rgba(0,0,0,0.3)',
             justifyContent: 'center',
             alignItems: 'center',
-          }}>
+          }}
+        >
           <ActivityIndicator size="large" color={colors.primary} />
         </Block>
       )}

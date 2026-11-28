@@ -7,3 +7,4 @@ export {
   useTranslation,
 } from './useTranslation';
 export {useApi} from './useApi';
+export {default as useSchemes} from './useSchemes';

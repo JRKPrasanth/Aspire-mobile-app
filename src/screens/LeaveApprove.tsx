@@ -66,6 +66,7 @@ const LeaveApprove = () => {
   const [selectedLeave, setSelectedLeave] = useState<LeaveDetail | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [allotedDays, setAllotedDays] = useState('');
+  const [allotedHrs, setAllotedHrs] = useState(''); // For Permission alloted hours (HH.MM format, e.g. "1.30" = 1h30m)
   const [savingAllotment, setSavingAllotment] = useState(false);
   const [lopDays, setLopDays] = useState(0);
   const [approvalComments, setApprovalComments] = useState('');
@@ -88,13 +89,33 @@ const LeaveApprove = () => {
   });
   const [loadingBalances, setLoadingBalances] = useState(false);
 
-  // Helper: Check if leave type requires alloted days logic
-  // Only CL (Casual Leave) and EL (Earned Leave) need alloted days and LOP calculation
-  // Permission, OD, Comp-Off should be approved directly without alloted days
-  const needsAllotedDays = (leaveTypeName: string): boolean => {
-    const upperType = leaveTypeName?.toUpperCase() || '';
-    return upperType.includes('CASUAL') || upperType.includes('CL') || 
-           upperType.includes('EARNED') || upperType.includes('EL');
+  // Helper: Check if leave type requires alloted days input during approval
+  // All leave types need alloted days EXCEPT Permission (265) which uses alloted hours
+  const needsAllotedDays = (leaveTypeName: string, leaveTypeId?: number | string): boolean => {
+    const typeId = Number(leaveTypeId);
+    // Permission uses alloted hours (not days); all other leave types need alloted days
+    return typeId !== 265;
+  };
+
+  // Helper: Parse and validate permission hours input in HH.MM format
+  // "1" = 1hr, "1.30" = 1hr 30min, "0.30" = 30min
+  // Minutes part must be 00-59
+  const parsePermissionHrsInput = (input: string): { valid: boolean; minutes: number; display: string } => {
+    if (!input || input.trim() === '') return { valid: false, minutes: 0, display: '' };
+    const trimmed = input.trim();
+    const parts = trimmed.split('.');
+    const hours = parseInt(parts[0], 10);
+    if (isNaN(hours) || hours < 0) return { valid: false, minutes: 0, display: 'Invalid' };
+    if (parts.length === 1) {
+      return { valid: true, minutes: hours * 60, display: hours === 0 ? '0m' : `${hours}h` };
+    }
+    const minuteStr = parts[1].padEnd(2, '0').substring(0, 2);
+    const minutes = parseInt(minuteStr, 10);
+    if (isNaN(minutes) || minutes > 59) return { valid: false, minutes: 0, display: 'Invalid (minutes must be 00–59)' };
+    const totalMinutes = hours * 60 + minutes;
+    if (hours === 0) return { valid: true, minutes: totalMinutes, display: `${minutes}m` };
+    if (minutes === 0) return { valid: true, minutes: totalMinutes, display: `${hours}h` };
+    return { valid: true, minutes: totalMinutes, display: `${hours}h ${minutes}m` };
   };
 
   // Helper function: Format time string for display
@@ -182,9 +203,9 @@ const LeaveApprove = () => {
     fetchPendingApprovals();
   }, []);
 
-  // Calculate LOP (Leave Without Pay) in real-time
+  // Calculate LOP (Leave Without Pay) in real-time (only for CL/EL, not Permission)
   useEffect(() => {
-    if (selectedLeave) {
+    if (selectedLeave && Number(selectedLeave.leave_type) !== 265) {
       const requested = parseFloat(selectedLeave.no_of_days?.toString() || '0');
       const allotted = parseFloat(allotedDays) || 0;
       const lop = Math.max(0, requested - allotted);
@@ -297,6 +318,9 @@ const LeaveApprove = () => {
           // Pre-fill alloted_days with no_of_days if alloted_days is not set
           const initialDays = leaveData.alloted_days?.toString() || leaveData.no_of_days?.toString() || '';
           setAllotedDays(initialDays);
+          // Pre-fill alloted_hrs for Permission type (265)
+          const initialHrs = leaveData.alloted_hrs?.toString() || leaveData.no_of_hrs?.toString() || '';
+          setAllotedHrs(initialHrs);
           
           // Fetch employee balances and permission quota
           await fetchEmployeeBalances(leaveData.employee_id);
@@ -587,10 +611,143 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
       return;
     }
 
+    // === PERMISSION (265): Alloted hours approval ===
+    // Use Number() because API may return leave_type as string from JSON
+    if (Number(selectedLeave.leave_type) === 265) {
+      if (!allotedHrs || allotedHrs.trim() === '') {
+        Alert.alert('Required', 'Please enter the alloted hours for this permission request');
+        return;
+      }
+      const parsedAlloted = parsePermissionHrsInput(allotedHrs);
+      if (!parsedAlloted.valid || parsedAlloted.minutes <= 0) {
+        Alert.alert(
+          'Invalid Input',
+          'Please enter valid hours (e.g., 1 = 1hr, 1.30 = 1hr 30min, 0.30 = 30min)\nMinutes must be between 00\u201359'
+        );
+        return;
+      }
+      const parsedRequested = parsePermissionHrsInput(selectedLeave.no_of_hrs || '0');
+      if (parsedRequested.valid && parsedAlloted.minutes > parsedRequested.minutes) {
+        Alert.alert(
+          'Invalid Allotment',
+          `Allotted hours (${parsedAlloted.display}) cannot exceed requested hours (${parsedRequested.display})`
+        );
+        return;
+      }
+      const allotedH = Math.floor(parsedAlloted.minutes / 60);
+      const allotedM = parsedAlloted.minutes % 60;
+      const allotedHrsFormatted = `${allotedH}.${allotedM.toString().padStart(2, '0')}`;
+      const requestedDisplay = parsedRequested.valid ? parsedRequested.display : (selectedLeave.no_of_hrs || '?');
+      Alert.alert(
+        'Confirm Permission Approval',
+        `Approve ${parsedAlloted.display} of ${requestedDisplay} for ${selectedLeave.employee_name}?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Approve',
+            onPress: async () => {
+              try {
+                setSavingAllotment(true);
+                const response = await ApiService.post(
+                  `/approvals/${selectedLeave.leave_id}/decision`,
+                  {
+                    decision: 'APPROVE',
+                    alloted_hrs: allotedHrsFormatted,
+                    comments: approvalComments || null,
+                  }
+                );
+                if (response.success) {
+                  Alert.alert('Success', `Permission approved for ${parsedAlloted.display}!`);
+                  setShowDetailModal(false);
+                  setApprovalComments('');
+                  setAllotedHrs('');
+                  fetchPendingApprovals();
+                } else {
+                  Alert.alert('Error', response.message || 'Failed to approve permission');
+                }
+              } catch (error: any) {
+                Alert.alert('Error', 'Failed to approve: ' + (error?.message || 'Unknown error'));
+              } finally {
+                setSavingAllotment(false);
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    // === OD HALF-DAY (133 + mode 134): Alloted hours approval ===
+    if (Number(selectedLeave.leave_type) === 133 && Number(selectedLeave.leave_mode) === 134) {
+      if (!allotedHrs || allotedHrs.trim() === '') {
+        Alert.alert('Required', 'Please enter the alloted hours for this OD request');
+        return;
+      }
+      const parsedAlloted = parsePermissionHrsInput(allotedHrs);
+      if (!parsedAlloted.valid || parsedAlloted.minutes <= 0) {
+        Alert.alert(
+          'Invalid Input',
+          'Please enter valid hours (e.g., 1 = 1hr, 1.30 = 1hr 30min, 0.30 = 30min)\nMinutes must be between 00\u201359'
+        );
+        return;
+      }
+      // OD requested hours come from od_no_of_days field
+      const requestedOdHrs = selectedLeave.od_no_of_days?.toString() || '0';
+      const parsedRequested = parsePermissionHrsInput(requestedOdHrs);
+      if (parsedRequested.valid && parsedAlloted.minutes > parsedRequested.minutes) {
+        Alert.alert(
+          'Invalid Allotment',
+          `Allotted hours (${parsedAlloted.display}) cannot exceed requested OD hours (${parsedRequested.display})`
+        );
+        return;
+      }
+      const allotedH = Math.floor(parsedAlloted.minutes / 60);
+      const allotedM = parsedAlloted.minutes % 60;
+      const allotedHrsFormatted = `${allotedH}.${allotedM.toString().padStart(2, '0')}`;
+      const requestedDisplay = parsedRequested.valid ? parsedRequested.display : (requestedOdHrs || '?');
+      Alert.alert(
+        'Confirm OD Approval',
+        `Approve ${parsedAlloted.display} of ${requestedDisplay} OD for ${selectedLeave.employee_name}?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Approve',
+            onPress: async () => {
+              try {
+                setSavingAllotment(true);
+                const response = await ApiService.post(
+                  `/approvals/${selectedLeave.leave_id}/decision`,
+                  {
+                    decision: 'APPROVE',
+                    alloted_hrs: allotedHrsFormatted,
+                    comments: approvalComments || null,
+                  }
+                );
+                if (response.success) {
+                  Alert.alert('Success', `OD approved for ${parsedAlloted.display}!`);
+                  setShowDetailModal(false);
+                  setApprovalComments('');
+                  setAllotedHrs('');
+                  fetchPendingApprovals();
+                } else {
+                  Alert.alert('Error', response.message || 'Failed to approve OD');
+                }
+              } catch (error: any) {
+                Alert.alert('Error', 'Failed to approve: ' + (error?.message || 'Unknown error'));
+              } finally {
+                setSavingAllotment(false);
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
     // Check if this leave type needs alloted days logic
-    const requiresAllotedDays = needsAllotedDays(selectedLeave.leave_type_name);
+    const requiresAllotedDays = needsAllotedDays(selectedLeave.leave_type_name, selectedLeave.leave_type);
     
-    // For Permission, OD, Comp-Off: Direct approval without alloted days validation
+    // Should not reach here since needsAllotedDays returns true for all non-265 types
     if (!requiresAllotedDays) {
       Alert.alert(
         'Confirm Approval',
@@ -655,6 +812,17 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
       return;
     }
 
+    // For Earn Leave (EL - 132): only whole days are allowed
+    if (Number(selectedLeave.leave_type) === 132) {
+      if (allottedValue !== Math.floor(allottedValue)) {
+        Alert.alert(
+          'Invalid Input',
+          'Earned Leave must be approved in whole days only (e.g., 1, 2, 3)\nPlease enter a whole number.'
+        );
+        return;
+      }
+    }
+
     if (allottedValue > requestedValue) {
       Alert.alert(
         'Invalid Allotment',
@@ -684,8 +852,11 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
               
               setSavingAllotment(true);
               
-              // Step 1: If LOP > 0, create LOP leave FIRST
-              if (lopValue > 0) {
+              // LOP only applies to CL (130) and EL (132)
+              const isLOPEligible = Number(selectedLeave.leave_type) === 130 || Number(selectedLeave.leave_type) === 132;
+              
+              // Step 1: If LOP > 0 and leave type is CL/EL, create LOP leave FIRST
+              if (lopValue > 0 && isLOPEligible) {
                 console.log('Creating LOP leave for', lopValue, 'days...');
                 const lopCreated = await createLOPLeave(lopValue);
                 
@@ -717,8 +888,8 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
               if (response.success) {
                 console.log('✓ Main leave approved successfully');
                 
-                // Step 3: Update main leave status to APPROVE and fill lop_days (only if LOP was created)
-                if (lopValue > 0) {
+                // Step 3: Update main leave status to APPROVE and fill lop_days (only if LOP was created for CL/EL)
+                if (lopValue > 0 && isLOPEligible) {
                   try {
                     console.log('=== Updating main leave with status APPROVE and lop_days ===');
                     const updatePayload = {
@@ -745,7 +916,7 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
                 }
 
                 // Step 4: Show final success message
-                if (lopValue > 0) {
+                if (lopValue > 0 && isLOPEligible) {
                   Alert.alert(
                     'Success',
                     `Leave partially approved!\n\n✓ Main Leave: ${allottedValue} days (${selectedLeave.leave_type_name}) - APPROVE\n✓ LOP Leave: ${lopValue} day(s) (Leave with No Pay - Auto-Approved)\n\nMain leave status updated to APPROVE with lop_days filled.\nHR will use LOP leave for payroll calculation.`
@@ -1192,16 +1363,57 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
                     })()}
                   </Block>
 
-                  {/* Alloted Days & LOP - Only for CL and EL */}
-                  {needsAllotedDays(selectedLeave.leave_type_name) && (
+                  {/* Alloted Hours - For Permission (265) and OD half-day (133 + mode 134) */}
+                  {(Number(selectedLeave.leave_type) === 265 ||
+                    (Number(selectedLeave.leave_type) === 133 && Number(selectedLeave.leave_mode) === 134)) && (
+                    <Block marginBottom={sizes.sm}>
+                      <Text p semibold marginBottom={sizes.xs}>Alloted Hours:</Text>
+                      <Text size={11} color="#888" marginBottom={4}>
+                        Format: HH.MM (e.g., 1 = 1hr, 1.30 = 1hr 30min, 0.30 = 30min)
+                      </Text>
+                      <TextInput
+                        value={allotedHrs}
+                        onChangeText={setAllotedHrs}
+                        keyboardType="decimal-pad"
+                        placeholder="e.g., 1.30"
+                        style={{
+                          borderWidth: 1,
+                          borderColor: colors.gray,
+                          borderRadius: sizes.inputRadius,
+                          padding: sizes.s,
+                          backgroundColor: '#fff',
+                          color: '#000',
+                        }}
+                      />
+                      {allotedHrs ? (
+                        <Text
+                          size={11}
+                          color={parsePermissionHrsInput(allotedHrs).valid ? '#4CAF50' : '#f44336'}
+                          marginTop={4}>
+                          = {parsePermissionHrsInput(allotedHrs).valid
+                            ? parsePermissionHrsInput(allotedHrs).display
+                            : 'Invalid format (minutes must be 00–59)'}
+                        </Text>
+                      ) : null}
+                    </Block>
+                  )}
+
+                  {/* Alloted Days - For all leave types except Permission (265) and OD half-day (133+134) */}
+                  {needsAllotedDays(selectedLeave.leave_type_name, selectedLeave.leave_type) &&
+                    !(Number(selectedLeave.leave_type) === 133 && Number(selectedLeave.leave_mode) === 134) && (
                     <>
                       <Block marginBottom={sizes.sm}>
                         <Text p semibold marginBottom={sizes.xs}>Alloted Days:</Text>
+                        {Number(selectedLeave.leave_type) === 132 && (
+                          <Text size={11} color="#888" marginBottom={4}>
+                            Earn Leave: whole days only (e.g., 1, 2, 3)
+                          </Text>
+                        )}
                         <TextInput
                           value={allotedDays}
                           onChangeText={setAllotedDays}
                           keyboardType="decimal-pad"
-                          placeholder="Enter alloted days"
+                          placeholder={Number(selectedLeave.leave_type) === 132 ? 'Enter whole days (1, 2, 3...)' : 'Enter alloted days'}
                           style={{
                             borderWidth: 1,
                             borderColor: colors.gray,
@@ -1213,30 +1425,33 @@ console.log('LOP selectedLeave Payload:', JSON.stringify(selectedLeave, null, 2)
                         />
                       </Block>
 
-                      <Block marginBottom={sizes.sm}>
-                        <Text p semibold marginBottom={sizes.xs}>Leave Without Pay (LOP):</Text>
-                        <Block
-                          style={{
-                            backgroundColor: lopDays > 0 ? '#fff3cd' : '#d1e7dd',
-                            padding: sizes.s,
-                            borderRadius: sizes.inputRadius,
-                            borderWidth: 1,
-                            borderColor: lopDays > 0 ? '#ffc107' : '#28a745',
-                          }}>
-                          <Text
-                            p
-                            semibold
-                            color={lopDays > 0 ? '#856404' : '#155724'}>
-                            {lopDays} {lopDays === 1 ? 'day' : 'days'}
-                            {lopDays > 0 ? ' ⚠️' : ' ✓'}
-                          </Text>
-                          {lopDays > 0 && (
-                            <Text size={11} color="#856404" marginTop={4}>
-                              Warning: {lopDays} day(s) will be unpaid
+                      {/* LOP display - Only for CL (130) and EL (132) */}
+                      {(Number(selectedLeave.leave_type) === 130 || Number(selectedLeave.leave_type) === 132) && (
+                        <Block marginBottom={sizes.sm}>
+                          <Text p semibold marginBottom={sizes.xs}>Leave Without Pay (LOP):</Text>
+                          <Block
+                            style={{
+                              backgroundColor: lopDays > 0 ? '#fff3cd' : '#d1e7dd',
+                              padding: sizes.s,
+                              borderRadius: sizes.inputRadius,
+                              borderWidth: 1,
+                              borderColor: lopDays > 0 ? '#ffc107' : '#28a745',
+                            }}>
+                            <Text
+                              p
+                              semibold
+                              color={lopDays > 0 ? '#856404' : '#155724'}>
+                              {lopDays} {lopDays === 1 ? 'day' : 'days'}
+                              {lopDays > 0 ? ' ⚠️' : ' ✓'}
                             </Text>
-                          )}
+                            {lopDays > 0 && (
+                              <Text size={11} color="#856404" marginTop={4}>
+                                Warning: {lopDays} day(s) will be unpaid
+                              </Text>
+                            )}
+                          </Block>
                         </Block>
-                      </Block>
+                      )}
                     </>
                   )}
 

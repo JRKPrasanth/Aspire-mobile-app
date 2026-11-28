@@ -91,13 +91,15 @@ const Typography = (props: ITextProps) => {
     : undefined;
 
   const textStyles = StyleSheet.flatten([
-    style,
     {
       color: colors.text,
       fontSize: sizes.text,
       lineHeight: lines.text,
       fontWeight: weights.text,
       fontFamily: fonts.text,
+    },
+    style,
+    {
       ...(textColor && {color: textColor}),
       ...(h1 && {
         fontSize: sizes.h1,

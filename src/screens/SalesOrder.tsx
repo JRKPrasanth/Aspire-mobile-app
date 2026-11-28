@@ -58,6 +58,7 @@ interface OrderLine {
   product_code: string;
   product_name: string;
   quantity: string;
+  free_qty: number;
   unit_price: number;
   total: number;
   hsn_code?: string;
@@ -111,7 +112,7 @@ const SalesOrder = () => {
   // Product States
   const [products, setProducts] = useState<Product[]>([]);
   const [orderLines, setOrderLines] = useState<OrderLine[]>([
-    {product_id: null, product_code: '', product_name: '', quantity: '', unit_price: 0, total: 0, tax_group_id: 0, tax_percentage: 0, tax_amount: 0, discount_percentage: '0', discount_amount: 0},
+    {product_id: null, product_code: '', product_name: '', quantity: '', free_qty: 0, unit_price: 0, total: 0, tax_group_id: 0, tax_percentage: 0, tax_amount: 0, discount_percentage: '0', discount_amount: 0},
   ]);
 
 
@@ -372,6 +373,50 @@ const SalesOrder = () => {
     }
   };
 
+  const fetchFreeQuantity = async (lineIndex: number, productId: number | null, quantityValue: string, unitPrice: number) => {
+    if (!selectedCustomer || !productId) {
+      return;
+    }
+
+    const qty = parseFloat(quantityValue) || 0;
+    if (qty <= 0) {
+      setOrderLines(currentLines =>
+        currentLines.map((line, index) =>
+          index === lineIndex ? {...line, free_qty: 0} : line,
+        ),
+      );
+      return;
+    }
+
+    try {
+      const response = await ApiService.get(
+        `/sales/free-qty?customer_id=${selectedCustomer.customer_id}&product_id=${productId}&qty=${qty}&unit_price=${unitPrice}`,
+      );
+
+      if (response.success) {
+        const freeQty = response.data?.free_qty ?? response.data?.data?.free_qty ?? 0;
+        setOrderLines(currentLines =>
+          currentLines.map((line, index) => {
+            if (index !== lineIndex) {
+              return line;
+            }
+
+            if (line.product_id !== productId || line.quantity !== quantityValue) {
+              return line;
+            }
+
+            return {
+              ...line,
+              free_qty: Number(freeQty) || 0,
+            };
+          }),
+        );
+      }
+    } catch (error) {
+      console.error('[Free Qty] Error fetching free quantity:', error);
+    }
+  };
+
   const toggleProductSelection = (productId: number) => {
     const newSelected = new Set(selectedProductIds);
     if (newSelected.has(productId)) {
@@ -456,6 +501,7 @@ const SalesOrder = () => {
           product_code: productDetail.product_code,
           product_name: productDetail.concatenated_product,
           quantity: orderQty.toString(),
+          free_qty: 0,
           unit_price: unitPrice,
           total: subtotal - discountAmount,
           hsn_code: productDetail.defalut_hsn_code,
@@ -476,8 +522,10 @@ const SalesOrder = () => {
         const emptyLineIndex = updatedLines.findIndex((l) => l.product_id === null);
         if (emptyLineIndex !== -1) {
           updatedLines[emptyLineIndex] = newOrderLine;
+          void fetchFreeQuantity(emptyLineIndex, newOrderLine.product_id, newOrderLine.quantity, newOrderLine.unit_price);
         } else {
           updatedLines.push(newOrderLine);
+          void fetchFreeQuantity(updatedLines.length - 1, newOrderLine.product_id, newOrderLine.quantity, newOrderLine.unit_price);
         }
         addedCount++;
       } else {
@@ -525,7 +573,19 @@ const SalesOrder = () => {
     updatedLines[lineIndex].tax_amount = taxAmount;
     updatedLines[lineIndex].discount_amount = discountAmount;
     updatedLines[lineIndex].total = subtotal - discountAmount;
+    if (!quantity || qty <= 0) {
+      updatedLines[lineIndex].free_qty = 0;
+    }
     setOrderLines(updatedLines);
+
+    if (updatedLines[lineIndex].product_id) {
+      void fetchFreeQuantity(
+        lineIndex,
+        updatedLines[lineIndex].product_id,
+        quantity,
+        updatedLines[lineIndex].unit_price,
+      );
+    }
   };
 
   // Scroll the main scroll view so the focused row is visible above the keyboard
@@ -553,7 +613,7 @@ const SalesOrder = () => {
   const addNewLine = () => {
     setOrderLines([
       ...orderLines,
-      {product_id: null, product_code: '', product_name: '', quantity: '', unit_price: 0, total: 0, tax_group_id: 0, tax_percentage: 0, tax_amount: 0, discount_percentage: '0', discount_amount: 0},
+      {product_id: null, product_code: '', product_name: '', quantity: '', free_qty: 0, unit_price: 0, total: 0, tax_group_id: 0, tax_percentage: 0, tax_amount: 0, discount_percentage: '0', discount_amount: 0},
     ]);
   };
 
@@ -577,6 +637,7 @@ const SalesOrder = () => {
         product_code: '', 
         product_name: '', 
         quantity: '', 
+        free_qty: 0,
         unit_price: 0, 
         total: 0, 
         tax_group_id: 0,
@@ -704,6 +765,7 @@ const SalesOrder = () => {
           delivery_date: formatDateAPI(deliveryDate),
           hsn_code: line.hsn_code || '',
           tax_group_id: line.tax_group_id,
+          free_qty: line.free_qty || 0,
           discount_percentage: parseFloat(line.discount_percentage) || 0,
           discount_amount: parseFloat(line.discount_amount.toFixed(2)),
           line_subtotal: parseFloat(line.total.toFixed(2)), // Subtotal after discount
@@ -740,7 +802,7 @@ const SalesOrder = () => {
               setSelectedCustomer(null);
               setCustomerData(null);
               setOrderLines([
-                {product_id: null, product_code: '', product_name: '', quantity: '', unit_price: 0, total: 0, tax_group_id: 0, tax_percentage: 0, tax_amount: 0, discount_percentage: '0', discount_amount: 0},
+                {product_id: null, product_code: '', product_name: '', quantity: '', free_qty: 0, unit_price: 0, total: 0, tax_group_id: 0, tax_percentage: 0, tax_amount: 0, discount_percentage: '0', discount_amount: 0},
               ]);
               setOrderDate(getTodayDate());
               setDeliveryDate(getTodayDate());
@@ -1083,6 +1145,11 @@ const SalesOrder = () => {
                     {getQuantityError(line) ? (
                       <Text size={9} color={colors.danger} style={{marginTop: 1, textAlign: 'center'}}>
                         {getQuantityError(line)}
+                      </Text>
+                    ) : null}
+                    {!!line.product_id && parseFloat(line.quantity || '0') > 0 ? (
+                      <Text size={9} color={colors.primary} style={{marginTop: 1, textAlign: 'center'}}>
+                        Free: {line.free_qty || 0}
                       </Text>
                     ) : null}
                   </Block>

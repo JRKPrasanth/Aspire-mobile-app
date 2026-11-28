@@ -29,7 +29,7 @@ import PurchaseQuoteService, {
   ComprehensiveSupplierDetails,
   SupplierSite,
 } from '../services/PurchaseQuoteService';
-import { Block, Button } from '../components';
+import Block from './Block';
 import { useTheme } from '../hooks';
 
 interface SupplierSelectorProps {
@@ -41,7 +41,7 @@ const SupplierSelector: React.FC<SupplierSelectorProps> = ({
   onSupplierSelect,
   onSiteSelect,
 }) => {
-  const { colors, sizes } = useTheme();
+  const { colors } = useTheme();
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [filteredSuppliers, setFilteredSuppliers] = useState<Supplier[]>([]);

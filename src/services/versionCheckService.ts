@@ -1,11 +1,13 @@
 /**
  * Version Check Service
- * Checks if a new version of the app is available and prompts user to update
+ * Checks the store directly for a newer version when the app opens.
  */
 
 import Constants from 'expo-constants';
-import { Platform, Linking } from 'react-native';
-import ApiService from './api';
+import * as Application from 'expo-application';
+import {checkVersion} from 'react-native-check-version';
+import {Platform, Linking} from 'react-native';
+import SessionGuardService from './SessionGuardService';
 
 export interface VersionInfo {
   currentVersion: string;
@@ -15,97 +17,100 @@ export interface VersionInfo {
   updateUrl?: string;
   releaseNotes?: string;
   forceUpdate?: boolean;
+  updateType?: string;
 }
 
 class VersionCheckService {
+  private readonly fallbackAndroidPackage = 'testaspire.one.com';
+  private readonly fallbackAndroidStoreUrl =
+    'https://play.google.com/store/apps/details?id=testaspire.one.com&hl=en_IN';
+
   /**
-   * Get current app version from app.json
+   * Get current app version from native app metadata when available.
    */
   getCurrentVersion(): string {
-    return Constants.expoConfig?.version || '1.0.0';
+    return (
+      Application.nativeApplicationVersion ||
+      Constants.expoConfig?.version ||
+      '1.0.0'
+    );
   }
 
   /**
    * Get build number (versionCode for Android)
    */
   getBuildNumber(): string {
-    return Constants.expoConfig?.android?.versionCode?.toString() || '1';
+    return (
+      Application.nativeBuildVersion ||
+      Constants.expoConfig?.android?.versionCode?.toString() ||
+      '1'
+    );
   }
 
   /**
-   * Check for app updates from backend API
-   * Your backend should have an endpoint that returns latest version info
+   * Resolve app identifier for store lookups.
+   */
+  private getBundleId(): string | undefined {
+    if (Platform.OS === 'android') {
+      return (
+        Application.applicationId ||
+        Constants.expoConfig?.android?.package ||
+        this.fallbackAndroidPackage
+      );
+    }
+
+    return (
+      Application.applicationId || Constants.expoConfig?.ios?.bundleIdentifier
+    );
+  }
+
+  /**
+   * Check for app updates from Play Store / App Store.
    */
   async checkForUpdates(): Promise<VersionInfo> {
-    try {
-      const currentVersion = this.getCurrentVersion();
-      const platform = Platform.OS;
+    const currentVersion = this.getCurrentVersion();
+    const bundleId = this.getBundleId();
+    const platform = Platform.OS;
 
-      console.log('[VersionCheck] Checking for updates...', {
+    try {
+      console.log('[VersionCheck] Checking store for updates...', {
+        bundleId,
         currentVersion,
         platform,
       });
 
-      // Call your backend API to get latest version info
-      const response = await ApiService.get('/app/version/check', {
-        params: {
-          current_version: currentVersion,
-          platform: platform,
-        },
+      const result = await checkVersion({
+        bundleId,
+        currentVersion,
+        country: 'in',
+        platform,
       });
 
-      if (response.success && response.data) {
-        const versionInfo: VersionInfo = {
-          currentVersion,
-          latestVersion: response.data.latest_version,
-          updateRequired: response.data.force_update || false,
-          updateAvailable: this.compareVersions(currentVersion, response.data.latest_version) < 0,
-          updateUrl: response.data.update_url || this.getStoreUrl(),
-          releaseNotes: response.data.release_notes,
-          forceUpdate: response.data.force_update || false,
-        };
+      const versionInfo: VersionInfo = {
+        currentVersion,
+        latestVersion: result.version || currentVersion,
+        updateRequired: false,
+        updateAvailable: Boolean(result.needsUpdate),
+        updateUrl: result.url || this.getStoreUrl(),
+        releaseNotes: result.notes,
+        forceUpdate: false,
+        updateType: result.updateType,
+      };
 
-        console.log('[VersionCheck] Version info:', versionInfo);
-        return versionInfo;
-      }
+      console.log('[VersionCheck] Store version info:', versionInfo);
+      return versionInfo;
+    } catch (error) {
+      console.error('[VersionCheck] Error checking store version:', error);
 
-      // If backend doesn't respond, return no update available
       return {
         currentVersion,
         latestVersion: currentVersion,
         updateRequired: false,
         updateAvailable: false,
-      };
-    } catch (error) {
-      console.error('[VersionCheck] Error checking for updates:', error);
-      
-      // Return no update on error
-      return {
-        currentVersion: this.getCurrentVersion(),
-        latestVersion: this.getCurrentVersion(),
-        updateRequired: false,
-        updateAvailable: false,
+        updateUrl: this.getStoreUrl(),
+        forceUpdate: false,
       };
     }
-  }
-
-  /**
-   * Compare two version strings (semantic versioning)
-   * Returns: -1 if v1 < v2, 0 if v1 === v2, 1 if v1 > v2
-   */
-  private compareVersions(v1: string, v2: string): number {
-    const parts1 = v1.split('.').map(Number);
-    const parts2 = v2.split('.').map(Number);
-
-    for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
-      const part1 = parts1[i] || 0;
-      const part2 = parts2[i] || 0;
-
-      if (part1 < part2) return -1;
-      if (part1 > part2) return 1;
-    }
-
-    return 0;
   }
 
   /**
@@ -113,13 +118,11 @@ class VersionCheckService {
    */
   getStoreUrl(): string {
     if (Platform.OS === 'android') {
-      // Internal testing URL (replace with market:// URL when published to production)
-      // Production URL format: market://details?id=testaspire.one.com
-      return 'https://play.google.com/apps/internaltest/4701533552178048234';
-    } else {
-      // For iOS - replace with your App Store ID
-      return 'itms-apps://itunes.apple.com/app/id<YOUR_APP_STORE_ID>';
+      const bundleId = this.getBundleId() || this.fallbackAndroidPackage;
+      return `market://details?id=${bundleId}`;
     }
+
+    return 'itms-apps://itunes.apple.com/app/id<YOUR_APP_STORE_ID>';
   }
 
   /**
@@ -127,19 +130,25 @@ class VersionCheckService {
    */
   async openStore(): Promise<void> {
     const url = this.getStoreUrl();
-    
+
     try {
       const supported = await Linking.canOpenURL(url);
-      
+
       if (supported) {
-        await Linking.openURL(url);
+        await SessionGuardService.runExternalActivity(
+          'application_store_viewer',
+          () => Linking.openURL(url),
+        );
       } else {
-        // Fallback to web URL if market:// doesn't work
-        const webUrl = Platform.OS === 'android'
-          ? `https://play.google.com/store/apps/details?id=${Constants.expoConfig?.android?.package}`
-          : `https://apps.apple.com/app/id<YOUR_APP_STORE_ID>`;
-        
-        await Linking.openURL(webUrl);
+        const webUrl =
+          Platform.OS === 'android'
+            ? this.fallbackAndroidStoreUrl
+            : `https://apps.apple.com/app/id<YOUR_APP_STORE_ID>`;
+
+        await SessionGuardService.runExternalActivity(
+          'application_store_viewer',
+          () => Linking.openURL(webUrl),
+        );
       }
     } catch (error) {
       console.error('[VersionCheck] Error opening store:', error);

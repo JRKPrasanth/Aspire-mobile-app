@@ -1,4 +1,4 @@
-import React, {useCallback, useContext, useEffect, useState} from 'react';
+import React, {useCallback, useContext, useEffect, useRef, useState} from 'react';
 import Storage from '@react-native-async-storage/async-storage';
 import TokenService from '../services/tokenService';
 
@@ -23,6 +23,7 @@ import {light} from '../constants';
 export const DataContext = React.createContext({});
 
 export const DataProvider = ({children}: {children: React.ReactNode}) => {
+  const isLoggingOutRef = useRef(false);
   const [isDark, setIsDark] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -56,20 +57,42 @@ export const DataProvider = ({children}: {children: React.ReactNode}) => {
       const rememberMe = await TokenService.getRememberMe();
       console.log('Remember Me:', rememberMe);
       
+      const token = await TokenService.getToken();
+      const user = await TokenService.getUser();
+
       if (!rememberMe) {
-        // User didn't enable Remember Me, clear tokens and logout
-        console.log('Remember Me disabled, clearing tokens');
+        if (!token || !user) {
+          console.log('Remember Me disabled and no recoverable session found');
+          await TokenService.clearAll();
+          try {
+            const PermissionService = (await import('../services/permissionService')).default;
+            await PermissionService.clearEmployeeAccess();
+          } catch (permError) {
+            console.warn('Error clearing employee permissions without active session:', permError);
+          }
+          setIsLoggedIn(false);
+          return;
+        }
+        console.log('Remember Me disabled, clearing stored session');
         await TokenService.clearAll();
+        try {
+          const PermissionService = (await import('../services/permissionService')).default;
+          await PermissionService.clearEmployeeAccess();
+        } catch (permError) {
+          console.warn('Error clearing employee permissions with Remember Me disabled:', permError);
+        }
         setIsLoggedIn(false);
         return;
       }
-
-      // Check if we have a valid token
-      const token = await TokenService.getToken();
-      const user = await TokenService.getUser();
       
       if (!token || !user) {
         console.log('No token or user found');
+        try {
+          const PermissionService = (await import('../services/permissionService')).default;
+          await PermissionService.clearEmployeeAccess();
+        } catch (permError) {
+          console.warn('Error clearing employee permissions for missing auth state:', permError);
+        }
         setIsLoggedIn(false);
         return;
       }
@@ -84,27 +107,35 @@ export const DataProvider = ({children}: {children: React.ReactNode}) => {
         const refreshed = await ApiService.refreshTokenPublic();
         
         if (!refreshed) {
-          // Refresh failed - if no refresh token available, continue anyway
-          const refreshToken = await TokenService.getRefreshToken();
-          if (!refreshToken) {
-            console.log('No refresh token available, continuing with existing token');
-            // Continue with existing token - will fail on API call if truly expired
-          } else {
-            console.log('Token refresh failed, logging out');
-            await TokenService.clearAll();
-            setIsLoggedIn(false);
-            return;
+          console.log('Token is expired and refresh failed, logging out');
+          await TokenService.clearAll();
+
+          try {
+            const PermissionService = (await import('../services/permissionService')).default;
+            await PermissionService.clearEmployeeAccess();
+          } catch (permError) {
+            console.warn('Error clearing employee permissions after refresh failure:', permError);
           }
+
+          setIsLoggedIn(false);
+          return;
         }
       }
 
       // Token is valid, auto-login
       console.log('Auto-login: Token is valid, user:', user);
+      if (user) {
+        setUser(user);
+      }
       
       // Load employee access data from storage
       try {
         const PermissionService = (await import('../services/permissionService')).default;
         await PermissionService.loadEmployeeAccess();
+        const mobileMenuFetched = await PermissionService.fetchMobileMenuAccessFromAPI();
+        console.log('Startup access refresh completed', {
+          mobileMenuFetched,
+        });
         console.log('✅ Employee access data loaded during auto-login');
       } catch (permError) {
         console.warn('Error loading employee permissions during auto-login:', permError);
@@ -138,26 +169,64 @@ export const DataProvider = ({children}: {children: React.ReactNode}) => {
     [setIsLoggedIn],
   );
 
+  const finalizeLocalLogout = useCallback(
+    async (userId?: string | number | null) => {
+      const { stopPeriodicSync } = await import('../services/trackingAPI');
+      const UserAnalyticsService = (await import('../services/UserAnalyticsService')).default;
+      const SessionGuardService = (await import('../services/SessionGuardService')).default;
+      const PermissionService = (await import('../services/permissionService')).default;
+      const fileUploadService = (await import('../services/FileUploadService')).default;
+
+      stopPeriodicSync();
+      SessionGuardService.stop();
+
+      if (userId !== null && userId !== undefined && userId !== '') {
+        await UserAnalyticsService.clearUserData(String(userId));
+      }
+
+      await TokenService.clearAll();
+      fileUploadService.setAuthToken('');
+      await PermissionService.clearEmployeeAccess();
+
+      setIsLoggedIn(false);
+    },
+    [setIsLoggedIn],
+  );
+
   // handle Logout
-  const handleLogout = useCallback(async () => {
-    console.log('handleLogout called');
+  const handleLogout = useCallback(async (options?: {skipApi?: boolean; reason?: string}) => {
+    if (isLoggingOutRef.current) {
+      console.log('handleLogout skipped: already in progress');
+      return;
+    }
+
+    isLoggingOutRef.current = true;
+    console.log('handleLogout called', options);
+
+    const UserAnalyticsService = (await import('../services/UserAnalyticsService')).default;
+    const logoutReason = options?.reason || 'logout';
+
     try {
-      // Import ApiService dynamically to avoid circular dependencies
-      const ApiService = (await import('../services/api')).default;
-      await ApiService.logout();
+      if (user?.id) {
+        await UserAnalyticsService.logUserActivity(String(user.id), 'logout', {
+          featureName: logoutReason,
+          reason: logoutReason,
+        });
+        await UserAnalyticsService.pauseCurrentSession(logoutReason);
+      }
+
+      if (!options?.skipApi) {
+        // Import ApiService dynamically to avoid circular dependencies
+        const ApiService = (await import('../services/api')).default;
+        await ApiService.logout();
+      }
     } catch (error) {
       console.error('Logout API error:', error);
+    } finally {
+      await finalizeLocalLogout(user?.id);
+      isLoggingOutRef.current = false;
     }
-    
-    // Clear all tokens and user data
-    await TokenService.clearAll();
-    
-    // Clear employee permissions
-    const PermissionService = (await import('../services/permissionService')).default;
-    await PermissionService.clearEmployeeAccess();
-    
-    setIsLoggedIn(false);
-  }, [setIsLoggedIn]);
+  }, [finalizeLocalLogout, user]);
 
   // handle users / profiles
   const handleUsers = useCallback(

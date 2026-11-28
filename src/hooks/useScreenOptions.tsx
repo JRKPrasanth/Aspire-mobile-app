@@ -20,7 +20,34 @@ export default () => {
   const {t} = useTranslation();
   const {user} = useData();
   const navigation = useNavigation();
-  const {icons, colors, gradients, sizes} = useTheme();
+  const {icons, colors, sizes} = useTheme();
+  const openSupportChat = () => navigation.navigate('SupportChat' as never);
+
+  const renderChatAction = () => (
+    <Pressable
+      style={({pressed}) => [
+        {
+          width: 42,
+          height: 42,
+          borderRadius: 14,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'rgba(131,146,171,0.14)',
+          borderWidth: 1,
+          borderColor: 'rgba(131,146,171,0.18)',
+          opacity: pressed ? 0.6 : 1,
+        },
+      ]}
+      onPress={openSupportChat}>
+      <Image
+        source={icons.chat}
+        radius={0}
+        color={colors.icon}
+        width={20}
+        height={20}
+      />
+    </Pressable>
+  );
 
   const menu = {
     headerStyle: {elevation: 0},
@@ -43,45 +70,7 @@ export default () => {
     ),
     headerRight: () => (
       <Block row flex={0} align="center" justify="flex-end" marginRight={sizes.padding}>
-        <Pressable
-          style={({pressed}) => [{
-            marginRight: sizes.sm,
-            opacity: pressed ? 0.6 : 1,
-          }]}
-          >
-          <Image source={icons.bell} radius={0} color={colors.icon} />
-          <Block
-            flex={0}
-            right={0}
-            width={sizes.s}
-            height={sizes.s}
-            radius={sizes.xs}
-            position="absolute"
-            gradient={gradients?.primary}
-          />
-        </Pressable>
-        {/* Basket icon hidden */}
-        {/* <Pressable
-          onPress={() =>
-            navigation.navigate('Pro' as never)
-          }>
-          <Image source={icons.basket} radius={0} color={colors.icon} />
-          <Block
-            flex={0}
-            padding={0}
-            justify="center"
-            position="absolute"
-            top={-sizes.s}
-            right={-sizes.s}
-            width={sizes.sm}
-            height={sizes.sm}
-            radius={sizes.sm / 2}
-            gradient={gradients?.primary}>
-            <Text white center bold size={10} lineHeight={10} paddingTop={3}>
-              3
-            </Text>
-          </Block>
-        </Pressable> */}
+        {renderChatAction()}
       </Block>
     ),
   } as StackNavigationOptions;
@@ -139,25 +128,9 @@ export default () => {
       ...menu,
       headerRight: () => (
         <Block row flex={0} align="center" marginRight={sizes.padding}>
-          <Pressable
-            style={({pressed}) => [{
-              marginRight: sizes.sm,
-              opacity: pressed ? 0.6 : 1,
-            }]}
-            onPress={() =>
-              navigation.navigate('Notifications' as never)
-            }>
-            <Image source={icons.bell} radius={0} color={colors.icon} />
-            <Block
-              flex={0}
-              right={0}
-              width={sizes.s}
-              height={sizes.s}
-              radius={sizes.xs}
-              position="absolute"
-              gradient={gradients?.primary}
-            />
-          </Pressable>
+          <Block marginRight={sizes.sm}>
+            {renderChatAction()}
+          </Block>
           <Pressable
             style={({pressed}) => [{
               opacity: pressed ? 0.6 : 1,
@@ -174,6 +147,15 @@ export default () => {
           </Pressable>
         </Block>
       ),
+    },
+    support: {
+      ...menu,
+      headerTitle: () => (
+        <Text p semibold>
+          Support Chat
+        </Text>
+      ),
+      headerRight: () => null,
     },
   };
 

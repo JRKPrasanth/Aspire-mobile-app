@@ -1,10 +1,10 @@
 /**
  * QuoteDetailView.tsx
- * 
+ *
  * Displays full purchase quotation details with view/edit capability
  * Used for approval workflow - allows viewing and editing before approve/reject
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, {useState, useEffect, useCallback} from 'react';
 import {
   Alert,
   ScrollView,
@@ -17,12 +17,13 @@ import {
   View,
   Modal,
 } from 'react-native';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/core';
-import { Ionicons } from '@expo/vector-icons';
+import {useNavigation, useRoute, RouteProp} from '@react-navigation/core';
+import {Ionicons} from '@expo/vector-icons';
 
-import { useTheme, useTranslation } from '../hooks';
-import { Block, Button, Text } from '../components';
+import {useTheme, useTranslation} from '../hooks';
+import {Block, Button, Text} from '../components';
 import PurchaseQuoteService from '../services/PurchaseQuoteService';
+import SessionGuardService from '../services/SessionGuardService';
 
 type RouteParams = {
   QuoteDetailView: {
@@ -105,12 +106,12 @@ interface QuotationDetails {
 }
 
 const QuoteDetailView = () => {
-  const { t } = useTranslation();
-  const { colors, sizes } = useTheme();
+  const {t} = useTranslation();
+  const {colors, sizes} = useTheme();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<RouteParams, 'QuoteDetailView'>>();
 
-  const { quotationId, quotationNo, mode = 'view' } = route.params || {};
+  const {quotationId, quotationNo, mode = 'view'} = route.params || {};
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -145,7 +146,10 @@ const QuoteDetailView = () => {
     try {
       console.log('[QuoteDetailView] Fetching quote details:', quotationId);
       const data = await PurchaseQuoteService.getQuotationDetails(quotationId);
-      console.log('[QuoteDetailView] Quote details received:', data?.quotation_no);
+      console.log(
+        '[QuoteDetailView] Quote details received:',
+        data?.quotation_no,
+      );
 
       // Handle nested structure
       const quoteData = data?.header || data;
@@ -168,7 +172,8 @@ const QuoteDetailView = () => {
   const fetchAttachments = async () => {
     try {
       console.log('[QuoteDetailView] Fetching attachments:', quotationId);
-      const data = await PurchaseQuoteService.getQuotationAttachments(quotationId);
+      const data =
+        await PurchaseQuoteService.getQuotationAttachments(quotationId);
       console.log('[QuoteDetailView] Attachments received:', data?.length || 0);
       setAttachments(data || []);
     } catch (error: any) {
@@ -182,7 +187,7 @@ const QuoteDetailView = () => {
       'Approve Quote',
       `Are you sure you want to approve "${quote?.quotation_no}"?`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        {text: 'Cancel', style: 'cancel'},
         {
           text: 'Approve',
           style: 'default',
@@ -191,7 +196,7 @@ const QuoteDetailView = () => {
             try {
               await PurchaseQuoteService.approveQuotation(quotationId);
               Alert.alert('Success', 'Quote approved successfully', [
-                { text: 'OK', onPress: () => navigation.goBack() },
+                {text: 'OK', onPress: () => navigation.goBack()},
               ]);
             } catch (error: any) {
               Alert.alert('Error', error.message || 'Failed to approve quote');
@@ -200,7 +205,7 @@ const QuoteDetailView = () => {
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -215,7 +220,7 @@ const QuoteDetailView = () => {
       await PurchaseQuoteService.rejectQuotation(quotationId, rejectReason);
       setRejectModalVisible(false);
       Alert.alert('Success', 'Quote rejected', [
-        { text: 'OK', onPress: () => navigation.goBack() },
+        {text: 'OK', onPress: () => navigation.goBack()},
       ]);
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to reject quote');
@@ -243,12 +248,16 @@ const QuoteDetailView = () => {
   const handleOpenAttachment = async (attachment: Attachment) => {
     try {
       const url = attachment.url;
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert('Error', 'Cannot open this file');
-      }
+      await SessionGuardService.runExternalActivity(
+        'quote_attachment_viewer',
+        async () => {
+          const supported = await Linking.canOpenURL(url);
+          if (!supported) {
+            throw new Error('Unsupported attachment URL');
+          }
+          await Linking.openURL(url);
+        },
+      );
     } catch (error) {
       Alert.alert('Error', 'Failed to open file');
     }
@@ -307,7 +316,8 @@ const QuoteDetailView = () => {
   }) => (
     <Pressable
       onPress={() => toggleSection(section)}
-      style={[styles.sectionHeader, { backgroundColor: colors.card }]}>
+      style={[styles.sectionHeader, {backgroundColor: colors.card}]}
+    >
       <Block row align="center">
         <Ionicons name={icon as any} size={18} color={colors.primary} />
         <Text semibold size={14} marginLeft={sizes.sm}>
@@ -322,12 +332,12 @@ const QuoteDetailView = () => {
     </Pressable>
   );
 
-  const InfoRow = ({ label, value }: { label: string; value: string }) => (
+  const InfoRow = ({label, value}: {label: string; value: string}) => (
     <Block row justify="space-between" marginBottom={sizes.xs}>
-      <Text size={12} gray style={{ flex: 1 }}>
+      <Text size={12} gray style={{flex: 1}}>
         {label}
       </Text>
-      <Text size={12} semibold style={{ flex: 2 }} align="right">
+      <Text size={12} semibold style={{flex: 2}} align="right">
         {value || '-'}
       </Text>
     </Block>
@@ -354,7 +364,8 @@ const QuoteDetailView = () => {
         <Button
           marginTop={sizes.md}
           paddingHorizontal={sizes.l}
-          onPress={() => navigation.goBack()}>
+          onPress={() => navigation.goBack()}
+        >
           <Text white>Go Back</Text>
         </Button>
       </Block>
@@ -365,21 +376,23 @@ const QuoteDetailView = () => {
     <Block safe>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: sizes.xxl }}
+        contentContainerStyle={{paddingBottom: sizes.xxl}}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => fetchQuoteDetails(true)}
             tintColor={colors.primary}
           />
-        }>
+        }
+      >
         <Block paddingHorizontal={sizes.padding} paddingTop={sizes.sm}>
           {/* Header Card */}
           <Block
             card
             padding={sizes.md}
             marginBottom={sizes.md}
-            style={{ backgroundColor: colors.card }}>
+            style={{backgroundColor: colors.card}}
+          >
             <Block row justify="space-between" align="center">
               <Block flex={0}>
                 <Text h5 semibold>
@@ -399,9 +412,10 @@ const QuoteDetailView = () => {
                     quote.quote_status === 'INITIATED'
                       ? String(colors.warning) + '33'
                       : quote.quote_status === 'APPROVED'
-                      ? String(colors.success) + '33'
-                      : String(colors.danger) + '33',
-                }}>
+                        ? String(colors.success) + '33'
+                        : String(colors.danger) + '33',
+                }}
+              >
                 <Text
                   size={11}
                   semibold
@@ -409,9 +423,10 @@ const QuoteDetailView = () => {
                     quote.quote_status === 'INITIATED'
                       ? colors.warning
                       : quote.quote_status === 'APPROVED'
-                      ? colors.success
-                      : colors.danger
-                  }>
+                        ? colors.success
+                        : colors.danger
+                  }
+                >
                   {quote.quote_status}
                 </Text>
               </Block>
@@ -448,12 +463,16 @@ const QuoteDetailView = () => {
               card
               padding={sizes.md}
               marginBottom={sizes.md}
-              style={{ backgroundColor: colors.card }}>
+              style={{backgroundColor: colors.card}}
+            >
               <InfoRow label="Supplier" value={quote.supplier_name} />
               <InfoRow label="Site" value={quote.supplier_site_name} />
               <InfoRow label="Address" value={quote.supplier_address} />
               <InfoRow label="Ref No." value={quote.supplier_ref_no} />
-              <InfoRow label="Delivery Date" value={formatDate(quote.delivery_date)} />
+              <InfoRow
+                label="Delivery Date"
+                value={formatDate(quote.delivery_date)}
+              />
             </Block>
           )}
 
@@ -471,9 +490,10 @@ const QuoteDetailView = () => {
                   card
                   padding={sizes.sm}
                   marginBottom={sizes.xs}
-                  style={{ backgroundColor: colors.card }}>
+                  style={{backgroundColor: colors.card}}
+                >
                   <Block row justify="space-between" marginBottom={sizes.xs}>
-                    <Text size={12} semibold style={{ flex: 1 }}>
+                    <Text size={12} semibold style={{flex: 1}}>
                       {line.concatenated_product || line.product_name}
                     </Text>
                     <Text size={12} semibold color={colors.primary}>
@@ -514,12 +534,13 @@ const QuoteDetailView = () => {
               card
               padding={sizes.md}
               marginBottom={sizes.md}
-              style={{ backgroundColor: colors.card }}>
+              style={{backgroundColor: colors.card}}
+            >
               {quote.packing_charges > 0 && (
                 <InfoRow
                   label="Packing Charges"
                   value={`${formatCurrency(quote.packing_charges)} (Tax: ${formatCurrency(
-                    quote.packing_tax_amount
+                    quote.packing_tax_amount,
                   )})`}
                 />
               )}
@@ -527,7 +548,7 @@ const QuoteDetailView = () => {
                 <InfoRow
                   label="Transport Charges"
                   value={`${formatCurrency(quote.transport_charges)} (Tax: ${formatCurrency(
-                    quote.transport_tax_amount
+                    quote.transport_tax_amount,
                   )})`}
                 />
               )}
@@ -535,7 +556,7 @@ const QuoteDetailView = () => {
                 <InfoRow
                   label="Insurance Charges"
                   value={`${formatCurrency(quote.insurance_charges)} (Tax: ${formatCurrency(
-                    quote.insurance_charge_tax_amount
+                    quote.insurance_charge_tax_amount,
                   )})`}
                 />
               )}
@@ -543,7 +564,7 @@ const QuoteDetailView = () => {
                 <InfoRow
                   label="Unloading Charges"
                   value={`${formatCurrency(quote.unloading_charges)} (Tax: ${formatCurrency(
-                    quote.unloading_tax_amount
+                    quote.unloading_tax_amount,
                   )})`}
                 />
               )}
@@ -551,7 +572,7 @@ const QuoteDetailView = () => {
                 <InfoRow
                   label="Other Freight"
                   value={`${formatCurrency(quote.other_frieght_amount)} (Tax: ${formatCurrency(
-                    quote.other_freight_tax_amount
+                    quote.other_freight_tax_amount,
                   )})`}
                 />
               )}
@@ -580,8 +601,13 @@ const QuoteDetailView = () => {
                   card
                   padding={sizes.md}
                   align="center"
-                  style={{ backgroundColor: colors.card }}>
-                  <Ionicons name="document-outline" size={32} color={colors.gray} />
+                  style={{backgroundColor: colors.card}}
+                >
+                  <Ionicons
+                    name="document-outline"
+                    size={32}
+                    color={colors.gray}
+                  />
                   <Text size={12} gray marginTop={sizes.xs}>
                     No attachments
                   </Text>
@@ -591,19 +617,21 @@ const QuoteDetailView = () => {
                   <Pressable
                     key={`att-${index}`}
                     onPress={() => handleOpenAttachment(att)}
-                    style={({ pressed }) => [
+                    style={({pressed}) => [
                       styles.attachmentItem,
                       {
                         backgroundColor: colors.card,
                         opacity: pressed ? 0.8 : 1,
                       },
-                    ]}>
+                    ]}
+                  >
                     <Block row align="center">
                       <Block
                         flex={0}
                         padding={sizes.xs}
                         radius={sizes.xs}
-                        style={{ backgroundColor: String(colors.primary) + '33' }}>
+                        style={{backgroundColor: String(colors.primary) + '33'}}
+                      >
                         <Ionicons
                           name={getFileIcon(att.mime_type) as any}
                           size={20}
@@ -615,7 +643,8 @@ const QuoteDetailView = () => {
                           {att.name}
                         </Text>
                         <Text size={10} gray>
-                          {formatFileSize(att.size)} • {att.source === 'api' ? 'Mobile' : 'Web'}
+                          {formatFileSize(att.size)} •{' '}
+                          {att.source === 'api' ? 'Mobile' : 'Web'}
                         </Text>
                       </Block>
                       <Ionicons
@@ -641,12 +670,25 @@ const QuoteDetailView = () => {
               card
               padding={sizes.md}
               marginBottom={sizes.md}
-              style={{ backgroundColor: colors.card }}>
+              style={{backgroundColor: colors.card}}
+            >
               <InfoRow label="Payment Terms" value={quote.payment_term_name} />
-              <InfoRow label="Payment Method" value={quote.payment_method_name} />
-              <InfoRow label="Delivery Terms" value={quote.delivery_term_name} />
-              <InfoRow label="Insurance Terms" value={quote.insurance_term_name} />
-              <InfoRow label="Freight Carrier" value={quote.freight_carrier_name} />
+              <InfoRow
+                label="Payment Method"
+                value={quote.payment_method_name}
+              />
+              <InfoRow
+                label="Delivery Terms"
+                value={quote.delivery_term_name}
+              />
+              <InfoRow
+                label="Insurance Terms"
+                value={quote.insurance_term_name}
+              />
+              <InfoRow
+                label="Freight Carrier"
+                value={quote.freight_carrier_name}
+              />
               <InfoRow label="Project" value={quote.project_name} />
             </Block>
           )}
@@ -656,8 +698,14 @@ const QuoteDetailView = () => {
             card
             padding={sizes.md}
             marginBottom={sizes.md}
-            style={{ backgroundColor: colors.card }}>
-            <Block row justify="space-between" align="center" marginBottom={sizes.sm}>
+            style={{backgroundColor: colors.card}}
+          >
+            <Block
+              row
+              justify="space-between"
+              align="center"
+              marginBottom={sizes.sm}
+            >
               <Text semibold size={14}>
                 Remarks
               </Text>
@@ -692,11 +740,12 @@ const QuoteDetailView = () => {
                     paddingHorizontal={sizes.sm}
                     paddingVertical={sizes.xs}
                     marginRight={sizes.sm}
-                    style={{ backgroundColor: String(colors.gray) + '4D' }}
+                    style={{backgroundColor: String(colors.gray) + '4D'}}
                     onPress={() => {
                       setIsEditing(false);
                       setEditedRemarks(quote.remarks || '');
-                    }}>
+                    }}
+                  >
                     <Text size={12}>Cancel</Text>
                   </Button>
                   <Button
@@ -705,7 +754,8 @@ const QuoteDetailView = () => {
                     paddingVertical={sizes.xs}
                     color={colors.primary}
                     disabled={actionLoading}
-                    onPress={handleSaveChanges}>
+                    onPress={handleSaveChanges}
+                  >
                     <Text white size={12}>
                       Save
                     </Text>
@@ -724,7 +774,8 @@ const QuoteDetailView = () => {
             card
             padding={sizes.md}
             marginBottom={sizes.md}
-            style={{ backgroundColor: colors.card }}>
+            style={{backgroundColor: colors.card}}
+          >
             <Text semibold size={14} marginBottom={sizes.sm}>
               Addresses
             </Text>
@@ -750,14 +801,16 @@ const QuoteDetailView = () => {
           flex={0}
           row
           padding={sizes.padding}
-          style={[styles.actionBar, { backgroundColor: colors.card }]}>
+          style={[styles.actionBar, {backgroundColor: colors.card}]}
+        >
           <Button
             flex={1}
             row
             color={colors.danger}
             marginRight={sizes.sm}
             disabled={actionLoading}
-            onPress={() => setRejectModalVisible(true)}>
+            onPress={() => setRejectModalVisible(true)}
+          >
             <Ionicons name="close" size={20} color="#fff" />
             <Text white semibold marginLeft={sizes.xs}>
               Reject
@@ -768,7 +821,8 @@ const QuoteDetailView = () => {
             row
             color={colors.success}
             disabled={actionLoading}
-            onPress={handleApprove}>
+            onPress={handleApprove}
+          >
             {actionLoading ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
@@ -788,9 +842,10 @@ const QuoteDetailView = () => {
         visible={rejectModalVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setRejectModalVisible(false)}>
+        onRequestClose={() => setRejectModalVisible(false)}
+      >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+          <View style={[styles.modalContent, {backgroundColor: colors.card}]}>
             <Text h5 semibold marginBottom={sizes.sm}>
               Reject Quote
             </Text>
@@ -825,9 +880,10 @@ const QuoteDetailView = () => {
                 paddingHorizontal={sizes.l}
                 paddingVertical={sizes.sm}
                 radius={sizes.sm}
-                style={{ backgroundColor: String(colors.gray) + '4D' }}
+                style={{backgroundColor: String(colors.gray) + '4D'}}
                 onPress={() => setRejectModalVisible(false)}
-                disabled={actionLoading}>
+                disabled={actionLoading}
+              >
                 <Text size={14}>Cancel</Text>
               </Button>
 
@@ -838,7 +894,8 @@ const QuoteDetailView = () => {
                 radius={sizes.sm}
                 color={colors.danger}
                 onPress={handleRejectConfirm}
-                disabled={actionLoading}>
+                disabled={actionLoading}
+              >
                 {actionLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
@@ -887,7 +944,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(0,0,0,0.1)',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
+    shadowOffset: {width: 0, height: -2},
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 5,

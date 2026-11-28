@@ -217,6 +217,7 @@ const PurchaseQuoteCreate = () => {
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<Set<number>>(new Set());
+  const noProductAccessMessage = 'No products are assigned for your login in this process.';
 
   // Paginated Product Picker States
   const [productPage, setProductPage] = useState(1);
@@ -3799,7 +3800,11 @@ const PurchaseQuoteCreate = () => {
                     )}
                     ListEmptyComponent={
                       <Block flex={0} align="center" marginTop={sizes.md}>
-                        <Text gray size={12}>No products found</Text>
+                        <Text gray size={12}>
+                          {productSearch.trim()
+                            ? 'No products found for your search'
+                            : noProductAccessMessage}
+                        </Text>
                       </Block>
                     }
                   />

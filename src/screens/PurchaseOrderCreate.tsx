@@ -185,6 +185,7 @@ const PurchaseOrderCreate = () => {
   const [poDate, setPoDate] = useState<Date>(getTodayDate());
   const [poType, setPoType] = useState<'STANDARD' | 'LABOUR'>('STANDARD');
   const [poForVerdura, setPoForVerdura] = useState<'No' | 'Yes'>('No');
+  const [reverseCharge, setReverseCharge] = useState<'No' | 'Yes'>('No');
   const [deliveryDate, setDeliveryDate] = useState<Date>(getDateFromToday(7));
   const [billToAddress, setBillToAddress] = useState('');
   const [shipToAddress, setShipToAddress] = useState('');
@@ -241,6 +242,7 @@ const PurchaseOrderCreate = () => {
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<Set<number>>(new Set());
+  const noProductAccessMessage = 'No products are assigned for your login in this process.';
 
   // Paginated Product Picker States
   const [productPage, setProductPage] = useState(1);
@@ -400,6 +402,7 @@ const PurchaseOrderCreate = () => {
         setPoDate(new Date(order.po_date));
         setPoType((order.po_type as 'STANDARD' | 'LABOUR') || 'STANDARD');
         setPoForVerdura((order.po_for_verdura as 'Yes' | 'No') || 'No');
+        setReverseCharge((order.reverse_charge as 'Yes' | 'No') || 'No');
         if (order.delivery_date) {
           setDeliveryDate(new Date(order.delivery_date));
         }
@@ -1435,6 +1438,7 @@ const PurchaseOrderCreate = () => {
         delivery_date: formatDateAPI(deliveryDate),
         po_type: poType,
         po_for_verdura: poForVerdura,
+        reverse_charge: reverseCharge,
         pricelist_id: selectedPricelist?.pricelist_hdr_id || null,
         payment_term_id: selectedPaymentTermId || null,
         payment_method_id: selectedPaymentMethodId || null,
@@ -2408,6 +2412,40 @@ const PurchaseOrderCreate = () => {
                 </Text>
               </TouchableOpacity>
             )}
+
+            {/* Reverse Charge */}
+            <Block row align="center" justify="space-between" marginTop={sizes.xs}>
+              <Text size={11} semibold color={colors.gray}>
+                Reverse Charge Applicable?
+              </Text>
+              <Block row flex={0}>
+                <Pressable
+                  onPress={() => setReverseCharge('No')}
+                  style={{
+                    paddingHorizontal: sizes.sm,
+                    paddingVertical: 5,
+                    borderRadius: 5,
+                    marginRight: sizes.xs,
+                    backgroundColor: reverseCharge === 'No' ? colors.success : colors.light,
+                  }}>
+                  <Text size={11} color={reverseCharge === 'No' ? '#fff' : colors.text} semibold>
+                    No
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setReverseCharge('Yes')}
+                  style={{
+                    paddingHorizontal: sizes.sm,
+                    paddingVertical: 5,
+                    borderRadius: 5,
+                    backgroundColor: reverseCharge === 'Yes' ? colors.warning : colors.light,
+                  }}>
+                  <Text size={11} color={reverseCharge === 'Yes' ? '#fff' : colors.text} semibold>
+                    Yes
+                  </Text>
+                </Pressable>
+              </Block>
+            </Block>
           </Block>
 
           {/* Product Lines */}
@@ -4088,7 +4126,9 @@ const PurchaseOrderCreate = () => {
                     ListEmptyComponent={
                       <Block flex={0} align="center" marginTop={sizes.md}>
                         <Text gray size={12}>
-                          No products found
+                          {productSearch.trim()
+                            ? 'No products found for your search'
+                            : noProductAccessMessage}
                         </Text>
                       </Block>
                     }

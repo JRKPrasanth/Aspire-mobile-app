@@ -290,7 +290,7 @@ const LeaveRequest = () => {
       }
 
       // Only check for specific leave types that have monthly limits
-      const restrictedLeaveTypes = [130, 132, 277]; // CL, EL, Comp-off
+      const restrictedLeaveTypes = [130, 132]; // CL, EL
       if (!restrictedLeaveTypes.includes(leaveTypeId)) {
         setMonthlyLimitError(null);
         setPendingLeavesInMonth(0);
@@ -697,59 +697,122 @@ const LeaveRequest = () => {
     }
   };
 
-  // Validate casual leave request against accrual and balance
+  // Fetch CL accrual status from the backend.
+  // Authoritative source: counts INITIATED + PENDING + APPROVE against monthly eligible quota.
+  const fetchCLAccrualStatus = async (forYear: number) => {
+    try {
+      if (!employeeData) return null;
+
+      const response: any = await ApiService.get(
+        `/employee/${employeeData.id}/cl-accrual?year=${forYear}`
+      );
+
+      // [Cause 1 fix] ApiService may auto-wrap Laravel responses, so actual payload can be at
+      // response.data.data (double-nested). Safely unwrap whichever level has 'available'.
+      console.log('[CLAccrual] Raw API response:', JSON.stringify(response));
+
+      const success = response?.success ?? response?.data?.success ?? false;
+      if (!success) {
+        console.warn('[CLAccrual] API returned non-success, skipping state update');
+        return null;
+      }
+
+      // Unwrap: prefer response.data.data if it looks like our payload, else response.data
+      const rawData = response?.data;
+      const d: any = (rawData?.data && typeof rawData.data.available !== 'undefined')
+        ? rawData.data   // double-nested: { success, data: { data: { available, ... } } }
+        : rawData;       // single-nested: { success, data: { available, ... } }
+
+      console.log('[CLAccrual] Resolved payload (d):', JSON.stringify(d));
+      console.log('[CLAccrual] monthly_eligible:', d?.monthly_eligible,
+        '| consumed:', d?.consumed,
+        '| available:', d?.available);
+
+      if (d && typeof d.available !== 'undefined') {
+        const consumed  = parseFloat(String(d.consumed  ?? 0)) || 0;
+        const available = parseFloat(String(d.available ?? 0)) || 0;
+
+        setCasualYtdUsed(consumed);
+        setCasualVestedAvailable(available);
+
+        // [Cause 2 fix] Set balance from leaveTypes if already loaded, else fall back to
+        // balance_in_ledger from the API response so we don't depend on leaveTypes timing.
+        const cl = leaveTypes.find((l) => l.id === 130);
+        if (cl && typeof cl.balance === 'number') {
+          console.log('[CLAccrual] Balance source: leaveTypes array →', cl.balance);
+          setCasualBalance(cl.balance);
+        } else if (typeof d.balance_in_ledger !== 'undefined') {
+          console.log('[CLAccrual] Balance source: balance_in_ledger fallback →', d.balance_in_ledger);
+          setCasualBalance(parseFloat(String(d.balance_in_ledger)) || 0);
+        }
+
+        return d;
+      }
+
+      console.warn('[CLAccrual] Payload missing "available" field — response structure unexpected:', d);
+      return null;
+    } catch (error: any) {
+      console.error('[CLAccrual] Error fetching CL accrual status:', error);
+      return null;
+    }
+  };
+
+  // Validate casual leave request against accrual and balance.
+  // PRIMARY CHECK: monthly accrual from the backend (counts INITIATED + PENDING + APPROVED immediately).
+  // This prevents employees from applying more than their monthly eligible quota.
   const checkCasualLeaveAvailability = async (forDate: Date, requestedDays: number) => {
     try {
       if (!employeeData) return true;
 
-      // Refresh usage for the requested month and use returned value
-      const used = await fetchCasualUsageYtdForMonth(forDate);
+      const year = forDate.getFullYear();
 
-      const monthsElapsed = forDate.getMonth() + 1; // 1 for Jan, 2 for Feb, etc.
-      const vestedAvailable = Math.max(0, monthsElapsed - used);
+      // Fetch the authoritative accrual status from the backend
+      const accrualData = await fetchCLAccrualStatus(year);
 
-      // Determine latest balance from leaveTypes (fallback if state hasn't updated yet)
+      let monthlyEligible: number;
+      let consumed: number;
+      let available: number;
+
+      if (accrualData) {
+        // Use server values: these count INITIATED + PENDING + APPROVE immediately
+        monthlyEligible = accrualData.monthly_eligible ?? (forDate.getMonth() + 1);
+        consumed        = accrualData.consumed  ?? 0;
+        available       = accrualData.available ?? 0;
+      } else {
+        // Fallback to locally cached state if API call failed
+        const monthsElapsed = forDate.getMonth() + 1;
+        monthlyEligible = monthsElapsed;
+        consumed        = casualYtdUsed;
+        available       = Math.max(0, monthlyEligible - consumed);
+      }
+
+      console.log('[CasualValidation]', {
+        monthlyEligible,
+        consumed,
+        available,
+        requestedDays,
+      });
+
+      // PRIMARY: accrual-based cap (initiated/pending/approved all count immediately)
+      if (requestedDays > available) {
+        displayError(
+          `Casual Leave Accrual Limit Exceeded\n\n` +
+          `Months elapsed: ${forDate.getMonth() + 1}\n` +
+          `Eligible (accrued): ${monthlyEligible} day(s)\n` +
+          `Already consumed\n(initiated/pending/approved): ${Number(consumed).toFixed(1)} day(s)\n` +
+          `Available: ${Number(available).toFixed(1)} day(s)\n` +
+          `Requested: ${requestedDays.toFixed(1)} day(s)\n\n` +
+          `Note: Pending and initiated leaves are\ncounted as consumed immediately.`
+        );
+        return false;
+      }
+
+      // SECONDARY: ledger balance safety net
       const cl = leaveTypes.find((l) => l.id === 130);
       const balanceNow = (cl && typeof cl.balance === 'number') ? cl.balance : casualBalance;
-
-      // Check balance
-      if (balanceNow !== null && requestedDays > balanceNow!) {
-        displayError(`Insufficient Casual Leave balance. Available: ${balanceNow!.toFixed(1)} days`);
-        return false;
-      }
-
-      // JANUARY SPECIFIC RULE: Only 1 leave allowed in January
-      if (monthsElapsed === 1 && requestedDays > 1) {
-        displayError('Only 1 day of Casual Leave is allowed in January');
-        return false;
-      }
-
-      // BALANCE ELIGIBILITY RULE: eligible = |balance - remainingMonths|
-      const currentDate = new Date();
-      const currentYear = currentDate.getFullYear();
-      const requestYear = forDate.getFullYear();
-      
-      if (requestYear === currentYear) {
-        const currentMonth = currentDate.getMonth() + 1; // 1-12
-        const remainingMonths = Math.max(0, 12 - currentMonth);
-        const eligibleLeaves = balanceNow !== null ? Math.abs(balanceNow - remainingMonths) : 0;
-        
-        if (requestedDays > eligibleLeaves) {
-          displayError(
-            `Casual Leave eligibility exceeded.\n\n` +
-            `Current Balance: ${balanceNow?.toFixed(1)} days\n` +
-            `Remaining Months: ${remainingMonths}\n` +
-            `Eligible for request: ${eligibleLeaves.toFixed(1)} days\n` +
-            `Requested: ${requestedDays.toFixed(1)} days`
-          );
-          return false;
-        }
-      }
-
-      // Enforce accrual-based cap: user cannot use more casual days than accrued upto selected month
-      if (requestedDays > vestedAvailable) {
+      if (balanceNow !== null && requestedDays > balanceNow) {
         displayError(
-          `Casual Leave accrual limit exceeded for selected month. Accrued up to this month: ${monthsElapsed} day(s).\nAlready used this year: ${used.toFixed(1)} day(s).\nYou can request up to ${vestedAvailable.toFixed(1)} more casual day(s).`
+          `Insufficient Casual Leave balance.\nAvailable: ${Number(balanceNow).toFixed(1)} days`
         );
         return false;
       }
@@ -853,13 +916,16 @@ const LeaveRequest = () => {
     }
   }, [leaveType, employeeData]);
 
-  // Refresh casual leave usage and balances when CL is selected or dates change
+  // Refresh casual leave accrual status when CL is selected or dates change.
+  // [Cause 2 fix] leaveTypes removed from dependency array — including it caused a second
+  // invocation after leaveTypes loaded which could overwrite a correct available=3 with 0.
+  // Balance is now sourced from balance_in_ledger as fallback inside fetchCLAccrualStatus.
   useEffect(() => {
     if (leaveType === 130 && employeeData) {
-      const refDate = startDate || new Date();
-      fetchCasualUsageYtdForMonth(refDate);
+      fetchCLAccrualStatus((startDate || new Date()).getFullYear());
     }
-  }, [leaveType, startDate, employeeData, leaveTypes]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaveType, startDate, employeeData]);
 
   // Prefetch ineligible dates when we have employee info or when selected dates change
   useEffect(() => {
@@ -1787,17 +1853,22 @@ const LeaveRequest = () => {
                 Casual Leave (CL) – Accrual Info
               </Text>
               <Text p size={12} color={colors.text}>
-                Balance: {casualBalance !== null ? casualBalance.toFixed(1) : '—'} days
+                Balance (ledger): {casualBalance !== null ? Number(casualBalance).toFixed(1) : '—'} days
               </Text>
               <Text p size={12} color={colors.text}>
-                Used (YTD): {casualYtdUsed.toFixed(1)} days
+                Consumed (initiated/pending/approved): {Number(casualYtdUsed).toFixed(1)} days
               </Text>
               <Text p size={12} color={colors.text}>
-                Accrued up to selected month: {startDate ? (startDate.getMonth() + 1) : (new Date().getMonth() + 1)} day(s)
+                Months elapsed: {startDate ? (startDate.getMonth() + 1) : (new Date().getMonth() + 1)}
               </Text>
-              <Text p size={12} color={colors.success}>
-                Vested available: {casualVestedAvailable !== null ? casualVestedAvailable : '—'} day(s)
+              <Text p size={12} color={casualVestedAvailable !== null && casualVestedAvailable <= 0 ? colors.danger : colors.success}>
+                Available to apply: {casualVestedAvailable !== null ? casualVestedAvailable : '—'} day(s)
               </Text>
+              {casualVestedAvailable !== null && casualVestedAvailable <= 0 && (
+                <Text p size={11} color={colors.danger} marginTop={sizes.xs}>
+                  ⚠ No casual leave available – all accrued days consumed
+                </Text>
+              )}
             </Block>
           )}
 
@@ -2194,7 +2265,7 @@ const LeaveRequest = () => {
           <Button
             gradient={gradients.primary}
             onPress={handleSubmit}
-            disabled={loading}
+            disabled={loading || (leaveType === 130 && casualVestedAvailable !== null && casualVestedAvailable <= 0)}
             marginTop={sizes.s}
             marginBottom={sizes.xl}>
             {loading ? (

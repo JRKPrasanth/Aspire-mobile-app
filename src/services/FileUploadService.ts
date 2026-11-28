@@ -35,7 +35,8 @@ try {
 }
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert } from 'react-native';
+import {Alert} from 'react-native';
+import SessionGuardService from './SessionGuardService';
 
 // ============================================================
 // CONSTANTS
@@ -47,17 +48,26 @@ const METADATA_STORAGE_KEY = '@file_metadata';
 const LAST_CLEANUP_KEY = '@last_cleanup';
 
 // Allowed file types with MIME types
-const ALLOWED_FILE_TYPES: Record<string, { ext: string; name: string }> = {
-  'application/pdf': { ext: 'pdf', name: 'PDF' },
-  'image/jpeg': { ext: 'jpg', name: 'JPEG' },
-  'image/jpg': { ext: 'jpg', name: 'JPG' },
-  'image/png': { ext: 'png', name: 'PNG' },
-  'application/msword': { ext: 'doc', name: 'DOC' },
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { ext: 'docx', name: 'DOCX' },
-  'application/vnd.ms-excel': { ext: 'xls', name: 'XLS' },
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { ext: 'xlsx', name: 'XLSX' },
-  'application/vnd.ms-powerpoint': { ext: 'ppt', name: 'PPT' },
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { ext: 'pptx', name: 'PPTX' },
+const ALLOWED_FILE_TYPES: Record<string, {ext: string; name: string}> = {
+  'application/pdf': {ext: 'pdf', name: 'PDF'},
+  'image/jpeg': {ext: 'jpg', name: 'JPEG'},
+  'image/jpg': {ext: 'jpg', name: 'JPG'},
+  'image/png': {ext: 'png', name: 'PNG'},
+  'application/msword': {ext: 'doc', name: 'DOC'},
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
+    ext: 'docx',
+    name: 'DOCX',
+  },
+  'application/vnd.ms-excel': {ext: 'xls', name: 'XLS'},
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+    ext: 'xlsx',
+    name: 'XLSX',
+  },
+  'application/vnd.ms-powerpoint': {ext: 'ppt', name: 'PPT'},
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': {
+    ext: 'pptx',
+    name: 'PPTX',
+  },
 };
 
 // ============================================================
@@ -124,44 +134,58 @@ export class FileUploadService {
    * Pick a file using Expo Document Picker
    */
   async pickFile(): Promise<PickedFile | null> {
-    try {
-      if (!DocumentPicker) {
-        Alert.alert(
-          'Development Build Required',
-          'File picking requires a development build. Run "npx expo run:android" or "npx expo run:ios".'
-        );
-        return null;
-      }
+    const [file] = await this.pickFiles();
+    return file || null;
+  }
 
+  /**
+   * Pick one or more files using Expo Document Picker.
+   * Existing forms can continue using pickFile(), while forms that support
+   * attachments can opt into native multi-selection.
+   */
+  async pickFiles(multiple = false): Promise<PickedFile[]> {
+    if (!DocumentPicker) {
+      Alert.alert(
+        'Development Build Required',
+        'File picking requires a development build. Run "npx expo run:android" or "npx expo run:ios".',
+      );
+      return [];
+    }
+
+    // Android opens the system Files activity, which temporarily backgrounds our app.
+    // Keep the authenticated session until the picker resolves or is cancelled.
+    const endExternalActivity =
+      SessionGuardService.beginExternalActivity('document_picker');
+    try {
       const result = await DocumentPicker.getDocumentAsync({
         type: Object.keys(ALLOWED_FILE_TYPES),
         copyToCacheDirectory: true,
-        multiple: false,
+        multiple,
       });
 
       if (result.canceled || !result.assets || result.assets.length === 0) {
-        return null;
+        return [];
       }
 
-      const file = result.assets[0];
-
-      return {
+      return result.assets.map((file) => ({
         uri: file.uri,
         name: file.name,
         size: file.size || 0,
         mimeType: file.mimeType || 'application/octet-stream',
-      };
+      }));
     } catch (error) {
       console.error('Error picking file:', error);
       Alert.alert('Error', 'Failed to pick file. Please try again.');
-      return null;
+      return [];
+    } finally {
+      endExternalActivity();
     }
   }
 
   /**
    * Validate file size and type
    */
-  validateFile(file: PickedFile): { valid: boolean; error?: string } {
+  validateFile(file: PickedFile): {valid: boolean; error?: string} {
     // Check file size
     if (file.size > MAX_FILE_SIZE) {
       return {
@@ -181,7 +205,7 @@ export class FileUploadService {
       };
     }
 
-    return { valid: true };
+    return {valid: true};
   }
 
   // ============================================================
@@ -206,13 +230,14 @@ export class FileUploadService {
     try {
       const manipResult = await ImageManipulator.manipulateAsync(
         uri,
-        [{ resize: { width: 1024 } }], // Resize to max width 1024px
+        [{resize: {width: 1024}}], // Resize to max width 1024px
         {
           compress: 0.7, // 70% quality
-          format: mimeType === 'image/png' 
-            ? ImageManipulator.SaveFormat.PNG 
-            : ImageManipulator.SaveFormat.JPEG,
-        }
+          format:
+            mimeType === 'image/png'
+              ? ImageManipulator.SaveFormat.PNG
+              : ImageManipulator.SaveFormat.JPEG,
+        },
       );
 
       return manipResult.uri;
@@ -234,7 +259,7 @@ export class FileUploadService {
     file: PickedFile,
     entityId: string,
     entityType: string = 'purchase_quotation',
-    compressImages: boolean = false
+    compressImages: boolean = false,
   ): Promise<UploadResponse | null> {
     try {
       // Compress image if requested
@@ -245,7 +270,7 @@ export class FileUploadService {
 
       // Create FormData
       const formData = new FormData();
-      
+
       // Add file
       formData.append('file', {
         uri: fileUri,
@@ -280,13 +305,18 @@ export class FileUploadService {
 
       // Make API request with Authorization header
       const uploadUrl = `${this.apiBaseUrl}/files/upload`;
-      console.log('[FileUpload] Uploading to', uploadUrl, 'token present:', !!token);
+      console.log(
+        '[FileUpload] Uploading to',
+        uploadUrl,
+        'token present:',
+        !!token,
+      );
 
       const response = await fetch(uploadUrl, {
         method: 'POST',
         headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${token}`,
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
           // Don't set Content-Type - let browser set it with boundary
         },
         body: formData,
@@ -301,7 +331,10 @@ export class FileUploadService {
       }
 
       if (!response.ok) {
-        console.error('[FileUpload] Upload failed', { status: response.status, body: responseData });
+        console.error('[FileUpload] Upload failed', {
+          status: response.status,
+          body: responseData,
+        });
         throw new Error(responseData.message || 'Upload failed');
       }
 
@@ -344,13 +377,16 @@ export class FileUploadService {
     try {
       // Check if FileSystem is available
       if (!FileSystem) {
-        Alert.alert('Development Build Required', 'File download requires a development build.');
+        Alert.alert(
+          'Development Build Required',
+          'File download requires a development build.',
+        );
         return null;
       }
 
       // Check if file exists locally
       const metadata = await this.getFileMetadata(fileId);
-      
+
       if (metadata?.localUri) {
         const fileInfo = await FileSystem.getInfoAsync(metadata.localUri);
         if (fileInfo.exists) {
@@ -371,9 +407,9 @@ export class FileUploadService {
         downloadPath,
         {
           headers: {
-            'Authorization': `Bearer ${this.authToken}`,
+            Authorization: `Bearer ${this.authToken}`,
           },
-        }
+        },
       );
 
       if (downloadResult.status !== 200) {
@@ -381,12 +417,15 @@ export class FileUploadService {
       }
 
       // Update metadata with local URI
-      await this.updateFileMetadata(fileId, { localUri: downloadResult.uri });
+      await this.updateFileMetadata(fileId, {localUri: downloadResult.uri});
 
       return downloadResult.uri;
     } catch (error: any) {
       console.error('Download error:', error);
-      Alert.alert('Download Failed', error.message || 'Failed to download file');
+      Alert.alert(
+        'Download Failed',
+        error.message || 'Failed to download file',
+      );
       return null;
     }
   }
@@ -403,17 +442,24 @@ export class FileUploadService {
       if (!FileSystem || !Sharing) {
         Alert.alert(
           'Development Build Required',
-          'File download and viewing requires a development build. Run "npx expo run:android" or "npx expo run:ios".'
+          'File download and viewing requires a development build. Run "npx expo run:android" or "npx expo run:ios".',
         );
         return;
       }
 
       if (!this.authToken) {
-        Alert.alert('Error', 'Authentication token not available. Please login again.');
+        Alert.alert(
+          'Error',
+          'Authentication token not available. Please login again.',
+        );
         return;
       }
 
-      console.log('[FileUploadService] Starting download for file:', fileId, fileName);
+      console.log(
+        '[FileUploadService] Starting download for file:',
+        fileId,
+        fileName,
+      );
 
       // Create a safe filename  (remove special characters and spaces)
       const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -423,7 +469,7 @@ export class FileUploadService {
 
       // Download file using authenticated API endpoint
       const downloadUrl = `${this.apiBaseUrl}/files/${fileId}/download`;
-      
+
       console.log('[FileUploadService] Downloading from:', downloadUrl);
 
       const downloadResult = await FileSystem.downloadAsync(
@@ -431,16 +477,21 @@ export class FileUploadService {
         downloadPath,
         {
           headers: {
-            'Accept': '*/*',
-            'Authorization': `Bearer ${this.authToken}`,
+            Accept: '*/*',
+            Authorization: `Bearer ${this.authToken}`,
           },
-        }
+        },
       );
 
-      console.log('[FileUploadService] Download result:', downloadResult.status);
+      console.log(
+        '[FileUploadService] Download result:',
+        downloadResult.status,
+      );
 
       if (downloadResult.status !== 200) {
-        throw new Error(`Download failed with status: ${downloadResult.status}`);
+        throw new Error(
+          `Download failed with status: ${downloadResult.status}`,
+        );
       }
 
       // Check if file was downloaded successfully
@@ -449,14 +500,18 @@ export class FileUploadService {
         throw new Error('Downloaded file not found on device');
       }
 
-      console.log('[FileUploadService] File downloaded successfully, size:', fileInfo.size);
+      console.log(
+        '[FileUploadService] File downloaded successfully, size:',
+        fileInfo.size,
+      );
 
       // Check if sharing is available on this device
       const isSharingAvailable = await Sharing.isAvailableAsync();
       if (!isSharingAvailable) {
         Alert.alert(
           'Cannot Open File',
-          'File has been downloaded but your device does not support opening files. File saved at: ' + downloadResult.uri
+          'File has been downloaded but your device does not support opening files. File saved at: ' +
+            downloadResult.uri,
         );
         return;
       }
@@ -468,10 +523,12 @@ export class FileUploadService {
         dialogTitle: 'Open with',
         UTI: this.getUTIFromFileName(fileName),
       });
-
     } catch (error: any) {
       console.error('[FileUploadService] Download and open error:', error);
-      Alert.alert('Download Failed', error.message || 'Failed to download and open file. Please try again.');
+      Alert.alert(
+        'Download Failed',
+        error.message || 'Failed to download and open file. Please try again.',
+      );
     }
   }
 
@@ -481,16 +538,16 @@ export class FileUploadService {
   private getMimeTypeFromFileName(fileName: string): string {
     const ext = fileName.split('.').pop()?.toLowerCase();
     const mimeTypes: Record<string, string> = {
-      'pdf': 'application/pdf',
-      'jpg': 'image/jpeg',
-      'jpeg': 'image/jpeg',
-      'png': 'image/png',
-      'doc': 'application/msword',
-      'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'xls': 'application/vnd.ms-excel',
-      'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'ppt': 'application/vnd.ms-powerpoint',
-      'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      pdf: 'application/pdf',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xls: 'application/vnd.ms-excel',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ppt: 'application/vnd.ms-powerpoint',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     };
     return mimeTypes[ext || ''] || 'application/octet-stream';
   }
@@ -501,16 +558,16 @@ export class FileUploadService {
   private getUTIFromFileName(fileName: string): string {
     const ext = fileName.split('.').pop()?.toLowerCase();
     const utiTypes: Record<string, string> = {
-      'pdf': 'com.adobe.pdf',
-      'jpg': 'public.jpeg',
-      'jpeg': 'public.jpeg',
-      'png': 'public.png',
-      'doc': 'com.microsoft.word.doc',
-      'docx': 'org.openxmlformats.wordprocessingml.document',
-      'xls': 'com.microsoft.excel.xls',
-      'xlsx': 'org.openxmlformats.spreadsheetml.sheet',
-      'ppt': 'com.microsoft.powerpoint.ppt',
-      'pptx': 'org.openxmlformats.presentationml.presentation',
+      pdf: 'com.adobe.pdf',
+      jpg: 'public.jpeg',
+      jpeg: 'public.jpeg',
+      png: 'public.png',
+      doc: 'com.microsoft.word.doc',
+      docx: 'org.openxmlformats.wordprocessingml.document',
+      xls: 'com.microsoft.excel.xls',
+      xlsx: 'org.openxmlformats.spreadsheetml.sheet',
+      ppt: 'com.microsoft.powerpoint.ppt',
+      pptx: 'org.openxmlformats.presentationml.presentation',
     };
     return utiTypes[ext || ''] || 'public.data';
   }
@@ -529,7 +586,7 @@ export class FileUploadService {
       }
       const fileInfo = await FileSystem.getInfoAsync(uri);
       if (fileInfo.exists) {
-        await FileSystem.deleteAsync(uri, { idempotent: true });
+        await FileSystem.deleteAsync(uri, {idempotent: true});
       }
     } catch (error) {
       console.error('Error deleting local file:', error);
@@ -556,7 +613,10 @@ export class FileUploadService {
     try {
       const existingMetadata = await this.getAllFileMetadata();
       existingMetadata[metadata.id] = metadata;
-      await AsyncStorage.setItem(METADATA_STORAGE_KEY, JSON.stringify(existingMetadata));
+      await AsyncStorage.setItem(
+        METADATA_STORAGE_KEY,
+        JSON.stringify(existingMetadata),
+      );
     } catch (error) {
       console.error('Error saving file metadata:', error);
     }
@@ -591,11 +651,14 @@ export class FileUploadService {
   /**
    * Update file metadata
    */
-  async updateFileMetadata(fileId: string, updates: Partial<FileMetadata>): Promise<void> {
+  async updateFileMetadata(
+    fileId: string,
+    updates: Partial<FileMetadata>,
+  ): Promise<void> {
     try {
       const metadata = await this.getFileMetadata(fileId);
       if (metadata) {
-        const updatedMetadata = { ...metadata, ...updates };
+        const updatedMetadata = {...metadata, ...updates};
         await this.saveFileMetadata(updatedMetadata);
       }
     } catch (error) {
@@ -610,7 +673,10 @@ export class FileUploadService {
     try {
       const allMetadata = await this.getAllFileMetadata();
       delete allMetadata[fileId];
-      await AsyncStorage.setItem(METADATA_STORAGE_KEY, JSON.stringify(allMetadata));
+      await AsyncStorage.setItem(
+        METADATA_STORAGE_KEY,
+        JSON.stringify(allMetadata),
+      );
     } catch (error) {
       console.error('Error deleting file metadata:', error);
     }
@@ -638,7 +704,7 @@ export class FileUploadService {
           }
 
           // Update metadata to remove local URI
-          await this.updateFileMetadata(fileId, { localUri: undefined });
+          await this.updateFileMetadata(fileId, {localUri: undefined});
         }
       }
 
@@ -655,7 +721,7 @@ export class FileUploadService {
   async autoCleanup(): Promise<void> {
     try {
       const lastCleanup = await AsyncStorage.getItem(LAST_CLEANUP_KEY);
-      
+
       if (!lastCleanup) {
         await this.cleanupExpiredFiles();
         return;
@@ -664,7 +730,7 @@ export class FileUploadService {
       const lastCleanupDate = new Date(lastCleanup);
       const now = new Date();
       const daysSinceLastCleanup = Math.floor(
-        (now.getTime() - lastCleanupDate.getTime()) / (1000 * 60 * 60 * 24)
+        (now.getTime() - lastCleanupDate.getTime()) / (1000 * 60 * 60 * 24),
       );
 
       // Run cleanup if it's been more than 1 day
@@ -689,8 +755,8 @@ export class FileUploadService {
       const response = await fetch(`${this.apiBaseUrl}/files/${fileId}`, {
         method: 'DELETE',
         headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${this.authToken}`,
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.authToken}`,
         },
       });
 
@@ -728,7 +794,7 @@ export class FileUploadService {
     const k = 1024;
     const sizes = ['Bytes', 'KB', 'MB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
   }
 
   /**
@@ -754,7 +820,7 @@ export class FileUploadService {
 
 // Initialize with your API base URL
 // You can get this from your config
-import { API_CONFIG } from '../config/api';
+import {API_CONFIG} from '../config/api';
 
 const fileUploadService = new FileUploadService(API_CONFIG.baseURL);
 
